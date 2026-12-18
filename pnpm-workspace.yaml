@@ -382,3 +382,9 @@ minimumReleaseAge: 1440
 patchedDependencies:
   '@capgo/capacitor-social-login@8.3.22': patches/@capgo__capacitor-social-login@8.3.22.patch
   prosemirror-view@1.44.3: patches/prosemirror-view@1.44.3.patch
+overrides:
+  # Dependabot: semver 7.8.5 ReDoS (GHSA-rfgr-cjwv-66j6), fixed in 7.8.6.
+  'semver@7': ^7.8.6
+  # Dependabot: postcss-selector-parser <6.1.5 quadratic parsing
+  # (GHSA-rj75-hqrm-r3gf), fixed in 6.1.5.
+  'postcss-selector-parser@6': ^6.1.5
