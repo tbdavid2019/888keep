@@ -1,0 +1,44 @@
+{
+    // 888keep on Cloudflare Workers. See CLOUDFLARE.md for the full guide.
+    //
+    // Build first, then deploy:
+    //   pnpm install --frozen-lockfile
+    //   pnpm cf:build    // VITE_APP_FLAVOR=selfhost, outputs dist/
+    //   pnpm cf:deploy   // build + wrangler deploy
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "888keep",
+    "main": "worker/index.js",
+    "compatibility_date": "2025-09-01",
+    "assets": {
+        // The self-hosted build output. The Worker runs first for every
+        // request so it can answer /config.js and forward /webdav/*;
+        // everything else is served from here, with index.html as the
+        // fallback for paths that are not files (the app has one page).
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": true
+    },
+    // Settings, the same OPENKEEP_* variables the Docker image took
+    // (SELF_HOSTING.md). Uncomment and fill in, or set them in the
+    // Cloudflare dashboard under the Worker's Settings > Variables.
+    // Note: values set here overwrite dashboard values on every deploy.
+    "vars": {
+        // Forward /webdav/ on this site to your WebDAV server, so the
+        // browser sees one site and the server needs no CORS setup.
+        // Just the server's address, optionally with a path; no trailing
+        // parts like /remote.php. Must be public HTTPS: a Worker cannot
+        // reach a server on your home network.
+        // "OPENKEEP_WEBDAV_UPSTREAM": "https://cloud.example.com",
+        //
+        // The WebDAV address the connect form starts with. Defaults to
+        // /webdav/ when forwarding is on. For Nextcloud:
+        // "OPENKEEP_WEBDAV_URL": "/webdav/remote.php/dav/files/",
+        //
+        // The folder the connect form starts with. Defaults to "Open Keep".
+        // "OPENKEEP_WEBDAV_FOLDER": "Notes"
+    },
+    "observability": {
+        "enabled": true
+    }
+}

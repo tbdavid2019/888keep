@@ -16,6 +16,9 @@
     "lint": "node scripts/sync-version.cjs --check && eslint .",
     "preview": "vite preview",
     "webdav:dev": "node scripts/webdav-dev-server.mjs",
+    "cf:build": "VITE_APP_FLAVOR=selfhost pnpm exec tsc -b && VITE_APP_FLAVOR=selfhost pnpm exec vite build",
+    "cf:dev": "pnpm cf:build && wrangler dev",
+    "cf:deploy": "pnpm cf:build && wrangler deploy",
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
@@ -120,6 +123,7 @@
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2",
     "workbox-build": "^7.4.1",
-    "workbox-window": "^7.4.1"
+    "workbox-window": "^7.4.1",
+    "wrangler": "4.175.0"
   }
 }

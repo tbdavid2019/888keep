@@ -1,3 +1,13 @@
+# 888keep
+
+888keep 是 [Open Keep](https://github.com/HotshotJacko1/Open-Keep) 的 fork，感謝原作者 HotshotJacko1 做出這個開源、local-first 的筆記 app，並以 AGPL-3.0 授權釋出。本 fork 沿用 AGPL-3.0。
+
+這個 fork 新增了 **Cloudflare Worker selfhost 部署**：官方 self-host 版原本是 nginx Docker 容器，這裡改成跑在 Cloudflare Workers 上——靜態站由 Workers Static Assets 提供，`/config.js` 由 Worker 依環境變數即時生成，`/webdav/*` 由 Worker 轉發到你的 WebDAV 伺服器（例如 Nextcloud）繞過瀏覽器 CORS。筆記仍存在瀏覽器本地加密，伺服器不存筆記；同步只支援 WebDAV，與官方 self-host 版相同。
+
+部署步驟、環境變數與限制說明見 [CLOUDFLARE.md](CLOUDFLARE.md)。以下為原專案 README，內容未刪改。
+
+---
+
 # Welcome to Open Keep
 
 **[Changelog](public/CHANGELOG.md)**
