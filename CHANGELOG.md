@@ -42,6 +42,8 @@
   - 新增 `AI_INSTALL_GUIDELINE.md`，提供未來 LLM / AI Agent 協助使用者安裝與設定本專案的標準作業流程。
 
 ### 安全與穩定性強化（Hardening — Impeccable + EGM + Triple Code Review 多輪收斂）
+- **SEO / Open Graph / Twitter Card 與預覽圖**：
+  - 新增 `public/og-image.png`（1200×630 品牌社群預覽圖），並於 `index.html` 補齊 `lang="zh-Hant"`、描述性 `<title>`、`meta[name="description"]`、`canonical`、`theme-color`（亮/暗色）、完整 `og:*` / `twitter:*`、`JSON-LD WebApplication` 結構化資料與 `<noscript>` `<h1>` 語意標籤；同步更新 `vite.config.ts` PWA manifest 品牌名稱與色彩（並將 `og-image.png` 排除出離線 precache）。
 - **空間說明列改為左下角低調提示按鈕（釋放主畫面空間）**：
   - 移除常駐於頂部工具列下方的整條空間說明橫幅，比照 Google Keep 維持清爽頂部；改於左下角放置低調圖示按鈕（個人空間為 `Info` 圓鈕、家庭共享為琥珀色 `AlertCircle` 警示膠囊），點擊即可展開 `Popover` 查看空間說明與一鍵切換。
 - **左邊欄與全站中文字體／字級統一（Google Keep 清爽風格 + 12pt 最小下限）**：

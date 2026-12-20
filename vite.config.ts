@@ -96,14 +96,14 @@ export default defineConfig(({ mode }) => {
         includeAssets: ["favicon.svg", "favicon.ico", "icons/apple-touch-icon.png"],
         manifest: {
           id: "/",
-          name: "Open Keep",
-          short_name: "Open Keep",
-          description: "Private, encrypted notes with optional sync.",
+          name: "888keep",
+          short_name: "888keep",
+          description: "無密碼家庭筆記與緊急資訊庫，支援 Passkey、Email OTP 與雙空間同步。",
           start_url: "/",
           scope: "/",
           display: "standalone",
-          background_color: "#ffffff",
-          theme_color: "#ffffff",
+          background_color: "#fceade",
+          theme_color: "#904809",
           icons: [
             { src: "/icons/pwa-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
             { src: "/icons/pwa-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
@@ -122,7 +122,7 @@ export default defineConfig(({ mode }) => {
           globPatterns: ["**/*.{js,css,html,svg,ico,png,woff2}"],
           // config.js is rewritten at every start of the self-hosted container,
           // so it is fetched fresh (below), never served from the precache.
-          globIgnores: ["config.js", "**/*.map"],
+          globIgnores: ["config.js", "og-image.png", "**/*.map"],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           navigateFallback: "index.html",
           // The self-hosted Worker serves /webdav/, /api/*, and agent discovery docs.

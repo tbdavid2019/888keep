@@ -1,16 +1,79 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <!-- Icon for Safari's Add to Dock / Add to Home Screen (the manifest covers other browsers). -->
-    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <title>888keep</title>
+
+    <title>888keep — 無密碼家庭筆記與緊急資訊庫 | Passkey + AI</title>
+    <meta name="description" content="888keep 是自架於 Cloudflare Workers 的無密碼家庭筆記與緊急資訊庫，支援 Passkey、Email 驗證碼、個人與家庭雙空間同步，以及 AI 標籤與問答輔助。" />
+    <link rel="canonical" href="https://keep.david888.com/" />
+
+    <!-- Brand & mobile browser toolbar colors -->
+    <meta name="theme-color" content="#fceade" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#221912" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#904809" />
+    <meta name="application-name" content="888keep" />
+    <meta name="apple-mobile-web-app-title" content="888keep" />
+
+    <!-- Icons -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+
+    <!-- Open Graph / Social Preview -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="888keep" />
+    <meta property="og:locale" content="zh_TW" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:url" content="https://keep.david888.com/" />
+    <meta property="og:title" content="888keep — 無密碼家庭筆記與緊急資訊庫" />
+    <meta property="og:description" content="支援 Passkey 與 Email 驗證碼登入的私人家庭筆記系統，內建個人／家庭雙空間 R2 同步、AI 標籤與問答輔助，以及 WebMCP / API 授權存取。" />
+    <meta property="og:image" content="https://keep.david888.com/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="888keep 無密碼家庭筆記與緊急資訊庫 — Passkey + Email OTP、個人／家庭雙空間、AI 標籤與問答" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="888keep — 無密碼家庭筆記與緊急資訊庫" />
+    <meta name="twitter:description" content="支援 Passkey 與 Email 驗證碼登入的私人家庭筆記系統，內建個人／家庭雙空間同步、AI 標籤與問答輔助。" />
+    <meta name="twitter:image" content="https://keep.david888.com/og-image.png" />
+    <meta name="twitter:image:alt" content="888keep 無密碼家庭筆記與緊急資訊庫預覽圖" />
+
+    <!-- AI / LLM discovery -->
+    <link rel="llms-txt" type="text/markdown" href="/llms.txt" />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "888keep",
+        "url": "https://keep.david888.com/",
+        "description": "自架於 Cloudflare Workers 的無密碼家庭筆記與緊急資訊庫，支援 Passkey、Email 驗證碼、個人與家庭雙空間同步、AI 標籤與問答輔助，以及 WebMCP / API 授權存取。",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Web",
+        "inLanguage": ["zh-Hant", "en"],
+        "image": "https://keep.david888.com/og-image.png",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+
     <!-- Self-hosting settings (public/config.js); must load before the app. -->
     <script src="/config.js"></script>
   </head>
   <body>
+    <noscript>
+      <main style="max-width: 640px; margin: 4rem auto; padding: 1.5rem; font-family: system-ui, sans-serif;">
+        <h1>888keep — 無密碼家庭筆記與緊急資訊庫</h1>
+        <p>請啟用 JavaScript 以使用 888keep（支援 Passkey 與 Email 驗證碼登入、個人／家庭雙空間同步與 AI 筆記輔助）。</p>
+      </main>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
