@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Date-based root `CHANGELOG.md` and LLM installation guide (`AI_INSTALL_GUIDELINE.md`).
 
 ### Changed & Hardened
-- Added full SEO, Open Graph, Twitter Card, canonical, `theme-color`, JSON-LD `WebApplication` structured data, `<noscript>` `<h1>` fallback, and a 1200×630 branded `public/og-image.png`; updated PWA manifest branding/colors in `vite.config.ts`.
+- Repositioned public SEO, Open Graph, Twitter Card, JSON-LD, PWA manifest, `llms.txt`, and `og-image.png` copy around "Google Keep open-source alternative".
 - Replaced the permanent top space-info strip in `VaultBanner.tsx` with a compact bottom-left `Info` / `AlertCircle` popover trigger so the main workspace stays clean and uncluttered.
 - Unified global typography floor to `12pt` (`16px`) across `tailwind.config.ts` and `src/globals.css` with optimized CJK rendering (`letter-spacing`, `line-height: 1.6`, antialiasing) and removed all `text-[11px]` micro-labels.
 - Simplified desktop sidebar to match Google Keep's seamless canvas background, flush-left `rounded-e-full` active pill, uniform `16px` / `h-12` rows, no floating `GripVertical` handle, and no `"No labels yet."` placeholder.

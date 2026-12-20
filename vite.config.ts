@@ -98,7 +98,7 @@ export default defineConfig(({ mode }) => {
           id: "/",
           name: "888keep",
           short_name: "888keep",
-          description: "無密碼家庭筆記與緊急資訊庫，支援 Passkey、Email OTP 與雙空間同步。",
+          description: "Google Keep 開源替代品：清爽好用的私人與家庭共享筆記。",
           start_url: "/",
           scope: "/",
           display: "standalone",
