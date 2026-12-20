@@ -1,13 +1,36 @@
-# 888keep
+# 888keep — Google Keep 開源替代品
 
-888keep 是 [Open Keep](https://github.com/HotshotJacko1/Open-Keep) 的 fork，感謝原作者 HotshotJacko1 做出這個開源、local-first 的筆記 app，並以 AGPL-3.0 授權釋出。本 fork 沿用 AGPL-3.0。
+<p align="center">
+  <img src="public/og-image.png" alt="888keep — Google Keep 開源替代品" width="100%" />
+</p>
 
-這個 fork 新增了完整的 **Cloudflare Workers 家庭自架版**：
-- **無密碼登入**：Passkey（WebAuthn/FIDO2）為主、Email OTP（Resend + AWS SES 雙備援）為輔，登入前支援繁體中文 / English 多語系切換（可擴充）。
-- **家庭邀請制與雙空間雲端同步（D1 + R2）**：每位成員擁有獨立的「個人筆記」空間，並可一鍵切換至「家庭緊急共享」筆記庫。
-- **AI / LLM 輔助**：支援 OpenAI 相容 API 與 Cloudflare Workers AI、多節點自動 Fallback、動態取得 Models 清單、自動產生 Hashtag 與筆記輔助問答。
+像 Google Keep 一樣清爽好用的私人與家庭共享筆記，資料掌握在自己手上。
 
-相關文件與 Agent Discovery：
+線上體驗：**[https://keep.david888.com](https://keep.david888.com)**
+
+888keep 是 [Open Keep](https://github.com/HotshotJacko1/Open-Keep) 的 fork（感謝原作者 HotshotJacko1，沿用 AGPL-3.0 授權），在原本 local-first 筆記體驗之外，新增了可自架在 Cloudflare 上的完整功能：
+
+- **Google Keep 風格介面**：無縫左欄、彩色卡片、待辦清單、置頂與標籤分類，搭配 JetBrains Mono + 最佳化繁中字體（最小 `12pt` / `16px`），亮暗色主題皆舒適好讀。
+- **一鍵免密碼登入**：支援 Passkey（Face ID / 指紋 / 裝置鎖定）為主、Email 6 位數驗證碼為輔，登入前即可一鍵切換「繁體中文 / English」。
+- **個人 / 家庭共享一秒切換**：每位受邀家人擁有彼此隔離的「個人筆記」，也能一鍵切換至「家庭共享」空間，重要資訊需要時大家都能立即找到。
+- **AI 整理筆記與個人 LLM 授權**：內建多節點自動備援 AI（支援 OpenAI 相容 API 與 Cloudflare Workers AI），可自動產生 Hashtag 與輔助問答，並提供 WebMCP、Bearer API Token、`/SKILL.md` 與 `/llms.txt`。
+
+## 畫面預覽
+
+### 亮色模式（個人筆記）
+![888keep 亮色模式個人筆記介面](docs/screenshots/workspace-light.png)
+
+### 暗色模式（家庭共享）
+![888keep 暗色模式家庭共享介面](docs/screenshots/workspace-dark.png)
+
+### 免密碼登入（桌機版 & 手機版）
+<p align="center">
+  <img src="docs/screenshots/login-desktop.png" alt="888keep 桌機版免密碼登入畫面" width="64%" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/login-mobile.png" alt="888keep 手機版免密碼登入畫面" width="26%" />
+</p>
+
+## 相關文件與 Agent Discovery
 - **[AI_INSTALL_GUIDELINE.md](AI_INSTALL_GUIDELINE.md)**：給未來 LLM / AI Agent 協助使用者安裝、設定 Secret 與部署的標準指南
 - **[public/SKILL.md](public/SKILL.md)**：授權個人 LLM 操作讀取 888keep 的 Skill 指南（WebMCP + Bearer API Token）
 - **[public/llms.txt](public/llms.txt)** / **[public/llms-full.txt](public/llms-full.txt)**：llmstxt.org 標準索引與完整 API 規格

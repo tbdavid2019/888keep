@@ -7,6 +7,9 @@
 ## 2026-12-20
 
 ### 新增（Added）
+- **README 宣傳截圖與產品定位更新**：
+  - 新增 `docs/screenshots/` 四張高解析度畫面截圖（`workspace-light.png`、`workspace-dark.png`、`login-desktop.png`、`login-mobile.png`），使用範例資料呈現個人筆記亮色模式、家庭共享暗色模式與桌機／手機免密碼登入畫面。
+  - 更新 `README.md` 首段以「Google Keep 開源替代品」為主軸，嵌入 `public/og-image.png` 橫幅與畫面預覽區塊。
 - **無密碼認證系統（Passkey 為主 + Email OTP 為輔）**：
   - 採用 `@simplewebauthn/server` 與瀏覽器原生 WebAuthn API（搭配 `webauthn-polyfills` 與 WebAuthn Signal API 同步），支援 Conditional UI 自動填入、註冊、命名與刪除 Passkey。
   - 6 位數 Email OTP 驗證登入（SHA-256 加鹽雜湊、10 分鐘有效、單次使用、錯誤次數與寄信冷卻限制），完全移除密碼登入。
