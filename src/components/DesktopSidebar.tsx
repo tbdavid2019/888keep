@@ -1,6 +1,5 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { GripVertical } from "lucide-react";
 import { readsRightToLeft, t } from "@/i18n";
 import SidebarNav from "@/components/SidebarNav";
 import { cn } from "@/lib/utils";
@@ -102,8 +101,8 @@ const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ collapsed, uniqueTags, 
     >
       <div
         className={cn(
-          "group/sidebar absolute inset-y-0 start-0 z-30 flex flex-col overflow-hidden pt-4",
-          "bg-sidebar dark:bg-sidebar text-sidebar-foreground border-e border-sidebar-border",
+          "group/sidebar absolute inset-y-0 start-0 z-30 flex flex-col overflow-hidden pt-2",
+          "bg-background text-foreground",
           motion,
           collapsed ? "w-[72px] hover:w-[var(--sidebar-width)] hover:shadow-elevation-2" : "w-[var(--sidebar-width)]"
         )}
@@ -125,12 +124,8 @@ const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ collapsed, uniqueTags, 
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           onKeyDown={onKeyDown}
-          className="absolute inset-y-0 -end-1.5 z-40 flex w-3 cursor-col-resize touch-none items-center justify-center focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-        >
-          <div className="z-10 flex h-4 w-3 items-center justify-center rounded-sm border bg-border">
-            <GripVertical className="h-2.5 w-2.5" />
-          </div>
-        </div>
+          className="absolute inset-y-0 -end-1 z-40 w-2 cursor-col-resize touch-none bg-transparent transition-colors hover:bg-border/60 focus-visible:outline-none focus-visible:bg-ring/40"
+        />
       )}
     </div>
   );

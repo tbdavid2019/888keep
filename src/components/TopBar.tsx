@@ -161,7 +161,7 @@ const TopBar: React.FC<TopBarProps> = ({
                     placeholder={t("Search")}
                     aria-label={tVault("topbar.search")}
                     dir="auto"
-                    className="w-full h-11 sm:h-12 rounded-full border-0 bg-surface-container-high text-card-foreground shadow-elevation-0 own-words pl-9 sm:pl-11 pr-20 sm:pr-24 rtl:pl-20 sm:rtl:pl-24 rtl:pr-9 sm:rtl:pr-11 text-sm sm:text-base"
+                    className="w-full h-11 sm:h-12 rounded-full border-0 bg-surface-container-high text-card-foreground shadow-elevation-0 own-words pl-10 sm:pl-12 pr-20 sm:pr-24 rtl:pl-20 sm:rtl:pl-24 rtl:pr-10 sm:rtl:pr-12 text-base"
                     value={searchTerm}
                     onChange={(e) => onSearchChange(e.target.value)}
                 />
@@ -236,7 +236,7 @@ const TopBar: React.FC<TopBarProps> = ({
                     ) : (
                         <CloudSync className="h-4 w-4 md:me-1.5" />
                     )}
-                    <span className="hidden md:inline text-xs">
+                    <span className="hidden md:inline text-base font-medium">
                         {activeService.isSyncing
                             ? t("Syncing...")
                             : justSynced
@@ -265,7 +265,7 @@ const TopBar: React.FC<TopBarProps> = ({
                             }}
                             title={tVault("space.personalTip")}
                             className={cn(
-                                "inline-flex items-center gap-1 rounded-full px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium transition-all",
+                                "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-base font-medium transition-all",
                                 activeSpace === "personal"
                                     ? "bg-background text-foreground shadow-sm"
                                     : "text-muted-foreground hover:text-foreground",
@@ -288,7 +288,7 @@ const TopBar: React.FC<TopBarProps> = ({
                             }}
                             title={tVault("space.familyTip")}
                             className={cn(
-                                "inline-flex items-center gap-1 rounded-full px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium transition-all",
+                                "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-base font-medium transition-all",
                                 activeSpace === "family"
                                     ? "bg-brand text-brand-foreground shadow-sm"
                                     : "text-muted-foreground hover:text-foreground",
@@ -331,13 +331,13 @@ const TopBar: React.FC<TopBarProps> = ({
                                 <Shield className="h-5 w-5 text-muted-foreground" />
                             </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-60">
-                            <div className="px-2.5 py-2 border-b text-xs">
+                        <DropdownMenuContent align="end" className="w-72">
+                            <div className="px-3 py-2.5 border-b text-base">
                                 <div className="font-medium truncate">{user.displayName}</div>
                                 <div className="text-muted-foreground truncate">{user.email}</div>
                             </div>
-                            <div className="px-2.5 py-2 border-b flex items-center justify-between gap-2">
-                                <span className="text-xs text-muted-foreground">{tVault("auth.language")}</span>
+                            <div className="px-3 py-2.5 border-b flex items-center justify-between gap-2">
+                                <span className="text-base text-muted-foreground">{tVault("auth.language")}</span>
                                 <div role="group" aria-label={tVault("auth.language")} className="inline-flex items-center rounded-full border bg-muted/60 p-0.5">
                                     {locales.map((item) => (
                                         <button
@@ -346,7 +346,7 @@ const TopBar: React.FC<TopBarProps> = ({
                                             aria-pressed={locale === item.code}
                                             onClick={() => setLocale(item.code)}
                                             className={cn(
-                                                "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                                                "rounded-full px-3 py-1 text-base font-medium transition-colors",
                                                 locale === item.code
                                                     ? "bg-background text-foreground shadow-sm"
                                                     : "text-muted-foreground hover:text-foreground",

@@ -29,22 +29,28 @@ export default {
         sans: ["var(--font-sans)"],
         mono: ["var(--font-mono)"],
       },
-      // M3 type scale. Prefer these roles (text-title-md, text-body-lg, ...)
-      // over raw sizes; they are registered with tailwind-merge in lib/utils.ts.
+      // Unified readable type scale with a strict 12pt (16px) minimum floor for crisp CJK rendering.
+      // Hierarchy is carried by weight, spacing, and color rather than tiny unreadable sizes.
       fontSize: {
+        xs: ["16px", { lineHeight: "24px", letterSpacing: "0.01em" }],
+        sm: ["16px", { lineHeight: "25px", letterSpacing: "0.01em" }],
+        base: ["16px", { lineHeight: "26px", letterSpacing: "0.01em" }],
+        lg: ["18px", { lineHeight: "28px", letterSpacing: "0.01em" }],
+        xl: ["20px", { lineHeight: "30px" }],
+        "2xl": ["24px", { lineHeight: "34px" }],
         "display-sm": ["36px", { lineHeight: "44px", fontWeight: "400" }],
         "headline-lg": ["32px", { lineHeight: "40px", fontWeight: "400" }],
         "headline-md": ["28px", { lineHeight: "36px", fontWeight: "400" }],
         "headline-sm": ["24px", { lineHeight: "32px", fontWeight: "400" }],
-        "title-lg": ["22px", { lineHeight: "28px", fontWeight: "400" }],
-        "title-md": ["16px", { lineHeight: "24px", fontWeight: "500", letterSpacing: "0.15px" }],
-        "title-sm": ["14px", { lineHeight: "20px", fontWeight: "500", letterSpacing: "0.1px" }],
-        "body-lg": ["16px", { lineHeight: "24px", fontWeight: "400", letterSpacing: "0.5px" }],
-        "body-md": ["14px", { lineHeight: "20px", fontWeight: "400", letterSpacing: "0.25px" }],
-        "body-sm": ["12px", { lineHeight: "16px", fontWeight: "400", letterSpacing: "0.4px" }],
-        "label-lg": ["14px", { lineHeight: "20px", fontWeight: "500", letterSpacing: "0.1px" }],
-        "label-md": ["12px", { lineHeight: "16px", fontWeight: "500", letterSpacing: "0.5px" }],
-        "label-sm": ["11px", { lineHeight: "16px", fontWeight: "500", letterSpacing: "0.5px" }],
+        "title-lg": ["22px", { lineHeight: "30px", fontWeight: "500" }],
+        "title-md": ["18px", { lineHeight: "26px", fontWeight: "500", letterSpacing: "0.01em" }],
+        "title-sm": ["16px", { lineHeight: "24px", fontWeight: "500", letterSpacing: "0.01em" }],
+        "body-lg": ["16px", { lineHeight: "26px", fontWeight: "400", letterSpacing: "0.01em" }],
+        "body-md": ["16px", { lineHeight: "25px", fontWeight: "400", letterSpacing: "0.01em" }],
+        "body-sm": ["16px", { lineHeight: "24px", fontWeight: "400", letterSpacing: "0.01em" }],
+        "label-lg": ["16px", { lineHeight: "24px", fontWeight: "500", letterSpacing: "0.01em" }],
+        "label-md": ["16px", { lineHeight: "24px", fontWeight: "500", letterSpacing: "0.01em" }],
+        "label-sm": ["16px", { lineHeight: "24px", fontWeight: "500", letterSpacing: "0.01em" }],
       },
       // M3 elevation levels (values in globals.css).
       boxShadow: {

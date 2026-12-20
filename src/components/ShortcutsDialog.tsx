@@ -74,7 +74,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+            <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <Keyboard className="h-5 w-5 text-brand" aria-hidden="true" />
@@ -106,11 +106,11 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({
                                                 {row.keys.map((k, idx) => (
                                                     <React.Fragment key={k}>
                                                         {idx > 0 && (
-                                                            <span className="text-[11px] text-muted-foreground">
+                                                            <span className="text-base text-muted-foreground">
                                                                 {tVault("shortcuts.or")}
                                                             </span>
                                                         )}
-                                                        <kbd className="rounded-md border bg-background px-2 py-0.5 font-mono text-[11px] font-medium text-foreground shadow-sm">
+                                                        <kbd className="rounded-md border bg-background px-2.5 py-0.5 font-mono text-base font-medium text-foreground shadow-sm">
                                                             {formatKey(k, isMac)}
                                                         </kbd>
                                                     </React.Fragment>

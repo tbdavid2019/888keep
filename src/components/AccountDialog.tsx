@@ -377,7 +377,7 @@ const AccountDialog: React.FC<AccountDialogProps> = ({ open, onOpenChange, initi
         <>
             <Dialog open={open} onOpenChange={onOpenChange}>
                 <DialogContent
-                    className="max-w-lg max-h-[85vh] overflow-y-auto"
+                    className="max-w-2xl max-h-[88vh] overflow-y-auto"
                     onEscapeKeyDown={(e) => {
                         if (editingCredId) {
                             e.preventDefault();
@@ -556,7 +556,7 @@ const AccountDialog: React.FC<AccountDialogProps> = ({ open, onOpenChange, initi
                                                             <span className="truncate">{cred.name}</span>
                                                         </div>
                                                     )}
-                                                    <div className="text-[11px] text-muted-foreground">
+                                                    <div className="text-base text-muted-foreground">
                                                         {tVault("account.passkeyMeta", {
                                                             registered: formatDate(cred.registeredAt),
                                                             lastUsed: formatDate(cred.lastUsedAt),

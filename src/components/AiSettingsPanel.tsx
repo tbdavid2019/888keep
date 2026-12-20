@@ -212,7 +212,7 @@ const AiSettingsPanel: React.FC = () => {
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <div className="space-y-1">
-                                    <Label className="text-[11px]">{isEn ? "Provider type" : "供應商類型"}</Label>
+                                    <Label className="text-base">{isEn ? "Provider type" : "供應商類型"}</Label>
                                     <select
                                         value={provider.type}
                                         onChange={(e) =>
@@ -231,7 +231,7 @@ const AiSettingsPanel: React.FC = () => {
 
                                 {provider.type === "openai-compatible" ? (
                                     <div className="space-y-1">
-                                        <Label className="text-[11px]">{isEn ? "API key secret" : "金鑰 Secret 名稱"}</Label>
+                                        <Label className="text-base">{isEn ? "API key secret" : "金鑰 Secret 名稱"}</Label>
                                         <select
                                             value={provider.apiKeySlot}
                                             onChange={(e) => updateItem(idx, { apiKeySlot: e.target.value })}
@@ -264,7 +264,7 @@ const AiSettingsPanel: React.FC = () => {
 
                             {provider.type === "openai-compatible" && (
                                 <div className="space-y-1">
-                                    <Label className="text-[11px]">Base URL</Label>
+                                    <Label className="text-base">Base URL</Label>
                                     <Input
                                         value={provider.baseUrl}
                                         onChange={(e) => updateItem(idx, { baseUrl: e.target.value })}
@@ -275,7 +275,7 @@ const AiSettingsPanel: React.FC = () => {
                             )}
 
                             <div className="space-y-1">
-                                <Label className="text-[11px]">Model ID</Label>
+                                <Label className="text-base">Model ID</Label>
                                 <div className="flex gap-1.5">
                                     <Input
                                         list={datalistId}

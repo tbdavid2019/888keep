@@ -195,7 +195,7 @@ const ApiTokensPanel: React.FC = () => {
                         </label>
                     </div>
                     {allowFamily && (
-                        <p className="text-[11px] text-warning leading-relaxed">
+                        <p className="text-base text-warning leading-relaxed">
                             {tVault("tokens.spaceFamilyWarn")}
                         </p>
                     )}
@@ -210,7 +210,7 @@ const ApiTokensPanel: React.FC = () => {
                         />
                         {tVault("tokens.allowWrite")}
                     </label>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    <p className="text-base text-muted-foreground leading-relaxed">
                         {tVault("tokens.e2eeNote")}
                     </p>
                 </div>
@@ -299,7 +299,7 @@ const ApiTokensPanel: React.FC = () => {
                                     <div className="text-muted-foreground">
                                         {formatScopes(tok.scopes)} · {formatSpaces(tok.spaces)}
                                     </div>
-                                    <div className="text-[11px] text-muted-foreground">
+                                    <div className="text-base text-muted-foreground">
                                         {tVault("tokens.metaCreated", { date: formatDate(tok.createdAt) })} ·{" "}
                                         {tVault("tokens.metaLastUsed", { date: formatDate(tok.lastUsedAt) })} ·{" "}
                                         {tok.expiresAt

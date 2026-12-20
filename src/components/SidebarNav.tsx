@@ -1,4 +1,6 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
+// Google Keep–clean seamless sidebar navigation with uniform 16px (12pt) typography.
+
 import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Lightbulb, Tag, Archive, Pencil, Trash2 } from "lucide-react";
@@ -8,24 +10,17 @@ import { cn } from "@/lib/utils";
 
 interface SidebarNavProps {
   uniqueTags: string[];
-  onClose?: () => void; // Optional for closing sheet on mobile
+  onClose?: () => void;
   onEditLabels?: () => void;
-  /**
-   * Shown as an M3 navigation rail (DesktopSidebar): labels fade out, and
-   * back in while the rail is hovered open (`group/sidebar`).
-   */
   collapsed?: boolean;
 }
 
-// Every item has the same fixed geometry whatever the sidebar's width: a 48px
-// row whose icon sits 26px in (nav p-3 + item ps-3.5), i.e. centred in the
-// 72px rail. So when the sidebar animates between drawer and rail nothing
-// reflows -- the width just clips -- and the selected pill shrinks into a
-// circle around the icon.
+// Flush-left Google Keep pill shape (`rounded-e-full`) with uniform 48px row height,
+// 20px icons, and unified 16px (12pt) text size for sharp Traditional Chinese legibility.
 const itemClass =
-  "h-12 w-full justify-start gap-0 rounded-full ps-3.5 pe-4 text-lg text-foreground select-none whitespace-nowrap overflow-hidden transition-colors [&_svg]:size-5";
+  "h-12 w-full justify-start gap-0 rounded-none rounded-e-full ps-6 pe-5 text-base font-medium text-foreground select-none whitespace-nowrap overflow-hidden transition-colors hover:bg-muted/70 [&_svg]:size-5 [&_svg]:shrink-0";
 const selectedClass =
-  "bg-sidebar-foreground dark:bg-sidebar-foreground hover:bg-sidebar-foreground/90 dark:hover:bg-sidebar-foreground/90";
+  "bg-brand-container text-brand-container-foreground hover:bg-brand-container/90";
 
 const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, onClose, onEditLabels, collapsed = false }) => {
   const [searchParams] = useSearchParams();
@@ -37,17 +32,20 @@ const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, onClose, onEditLabe
     }
   };
 
-  // Labels are single-line with an ellipsis (full text in the tooltip).
   const labelClass = cn(
-    "ms-4 min-w-0 flex-1 truncate text-start transition-opacity duration-md3-short4",
-    collapsed && "opacity-0 group-hover/sidebar:opacity-100"
+    "ms-5 min-w-0 flex-1 truncate text-start transition-opacity duration-md3-short4",
+    collapsed && "opacity-0 group-hover/sidebar:opacity-100",
   );
 
   const navItem = (to: string, icon: React.ReactNode, label: string, selected: boolean) => (
     <Button
       key={to}
       variant="ghost"
-      className={cn(itemClass, selected && selectedClass)}
+      className={cn(
+        itemClass,
+        collapsed && "ps-[26px]",
+        selected && selectedClass,
+      )}
       asChild
       onClick={handleNavigation}
     >
@@ -61,51 +59,46 @@ const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, onClose, onEditLabe
   return (
     <nav
       className={cn(
-        "flex h-full flex-col overflow-y-auto overflow-x-hidden p-3 [scrollbar-width:thin]",
-        // The rail is too narrow for a scrollbar; it returns when hovered open.
-        collapsed && "[scrollbar-width:none] group-hover/sidebar:[scrollbar-width:thin]"
+        "flex h-full flex-col gap-0.5 overflow-y-auto overflow-x-hidden py-2 pe-3 [scrollbar-width:thin]",
+        collapsed && "pe-0 group-hover/sidebar:pe-3 [scrollbar-width:none] group-hover/sidebar:[scrollbar-width:thin]",
       )}
     >
       {navItem("/", <Lightbulb />, t("Notes"), !selectedTag)}
 
-      <div className="pt-4 flex flex-col gap-1">
-        {uniqueTags.length === 0 && (
-          <p className={cn("text-sm text-muted-foreground px-4 whitespace-nowrap overflow-hidden", collapsed && "opacity-0 group-hover/sidebar:opacity-100 transition-opacity")}>
-            {t("No labels yet.")}
-          </p>
-        )}
-        {uniqueTags.map((tag) => (
-          <Button
-            key={tag}
-            variant="ghost"
-            className={cn(itemClass, selectedTag === tag && selectedClass)}
-            asChild
-            onClick={handleNavigation}
-          >
-            <Link to={`/?tag=${encodeURIComponent(tag)}`} draggable={false} title={tag} aria-label={collapsed ? tag : undefined}>
-              <Tag />
-              <span dir="auto" className={labelClass}>{tag}</span>
-            </Link>
-          </Button>
-        ))}
-        {onEditLabels && (
-          <Button
-            variant="ghost"
-            className={cn(itemClass, "mt-1")}
-            onClick={onEditLabels}
-            title={collapsed ? t("Edit labels") : undefined}
-            aria-label={collapsed ? t("Edit labels") : undefined}
-          >
-            <Pencil />
-            <span className={labelClass}>{t("Edit labels")}</span>
-          </Button>
-        )}
-      </div>
+      {uniqueTags.map((tag) => (
+        <Button
+          key={tag}
+          variant="ghost"
+          className={cn(
+            itemClass,
+            collapsed && "ps-[26px]",
+            selectedTag === tag && selectedClass,
+          )}
+          asChild
+          onClick={handleNavigation}
+        >
+          <Link to={`/?tag=${encodeURIComponent(tag)}`} draggable={false} title={tag} aria-label={collapsed ? tag : undefined}>
+            <Tag />
+            <span dir="auto" className={labelClass}>{tag}</span>
+          </Link>
+        </Button>
+      ))}
 
-      <div className="pt-4 mt-2 mb-2 flex flex-col gap-1">
-        {navItem("/?tag=archive", <Archive />, t("Archive", { context: "section" }), selectedTag === "archive")}
-        {navItem("/?tag=bin", <Trash2 />, t("Bin"), selectedTag === "bin")}
-      </div>
+      {onEditLabels && (
+        <Button
+          variant="ghost"
+          className={cn(itemClass, collapsed && "ps-[26px]")}
+          onClick={onEditLabels}
+          title={collapsed ? t("Edit labels") : undefined}
+          aria-label={collapsed ? t("Edit labels") : undefined}
+        >
+          <Pencil />
+          <span className={labelClass}>{t("Edit labels")}</span>
+        </Button>
+      )}
+
+      {navItem("/?tag=archive", <Archive />, t("Archive", { context: "section" }), selectedTag === "archive")}
+      {navItem("/?tag=bin", <Trash2 />, t("Bin"), selectedTag === "bin")}
     </nav>
   );
 };

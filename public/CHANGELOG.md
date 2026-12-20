@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Date-based root `CHANGELOG.md` and LLM installation guide (`AI_INSTALL_GUIDELINE.md`).
 
 ### Changed & Hardened
+- Unified global typography floor to `12pt` (`16px`) across `tailwind.config.ts` and `src/globals.css` with optimized CJK rendering (`letter-spacing`, `line-height: 1.6`, antialiasing) and removed all `text-[11px]` micro-labels.
+- Simplified desktop sidebar to match Google Keep's seamless canvas background, flush-left `rounded-e-full` active pill, uniform `16px` / `h-12` rows, no floating `GripVertical` handle, and no `"No labels yet."` placeholder.
 - Fixed WCAG contrast on `--brand` and `--secondary` buttons in light/dark themes, removed stray UI emojis, added confirmation dialogs for destructive credential/member/token actions, and fixed `SyncDialog` routing for `cfvault`.
 - Hardened R2 conditional writes/deletes (`If-Match` required with atomic tombstone replacement, admin-only family key files), cross-tab space/account switch barriers, strict `userId`/`space` checks, atomic OTP cooldown & uniform error messaging, WebAuthn challenge caps, SMTP timeout socket cleanup, Agent API v3 format + CORS, and AI gateway timeouts/truncation notices.
 

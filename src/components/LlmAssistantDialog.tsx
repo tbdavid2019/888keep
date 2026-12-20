@@ -213,7 +213,7 @@ const AiAssistantDialog: React.FC<AiAssistantDialogProps> = ({ open, onOpenChang
                                     {msg.content}
                                 </div>
                                 {msg.role === "assistant" && msg.meta?.modelUsed && (
-                                    <div className="mt-1 px-1 text-[11px] text-muted-foreground">
+                                    <div className="mt-1 px-1 text-base text-muted-foreground">
                                         {tVault("ai.providerBadge", {
                                             provider: msg.meta.providerUsed || "",
                                             model: msg.meta.modelUsed,

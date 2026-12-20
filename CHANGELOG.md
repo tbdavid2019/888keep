@@ -42,6 +42,9 @@
   - 新增 `AI_INSTALL_GUIDELINE.md`，提供未來 LLM / AI Agent 協助使用者安裝與設定本專案的標準作業流程。
 
 ### 安全與穩定性強化（Hardening — Impeccable + EGM + Triple Code Review 多輪收斂）
+- **左邊欄與全站中文字體／字級統一（Google Keep 清爽風格 + 12pt 最小下限）**：
+  - 調整 `tailwind.config.ts` 與 `src/globals.css`：全站可讀文字最小下限統一強制為 **`12pt`（`16px`）**，消除 `11px` / `12px` / `14px` / `16px` / `18px` 混用；開啟抗鋸齒與 `text-rendering: optimizeLegibility`，搭配 `letter-spacing: 0.01em`、`line-height: 1.6` 與繁中系統字型順序，解決中文字糊在一起的問題。
+  - 重整 `SidebarNav.tsx` 與 `DesktopSidebar.tsx`：比照 Google Keep 採用無縫同底色左欄、齊左圓角膠囊（`rounded-e-full`）、統一 `16px` / `h-12` / `20px` 圖示，移除突兀的 `⋮⋮` 拖曳把手與「尚無標籤。」佔位文字；清除 `TopBar`、`VaultBanner`、`AccountDialog`、`ApiTokensPanel`、`AiSettingsPanel`、`ShortcutsDialog`、`LlmAssistantDialog` 內所有 `text-[11px]`。
 - **UI 對比與無障礙修復**：修正 `--brand` 與 `--secondary` 在亮／暗模式下的對比度（解決登入頁 Passkey 與驗證碼按鈕低對比問題），移除殘留 Emoji（改用 Lucide 圖示），補齊 `TopBar`／選單 `aria-label`、破壞性操作確認對話框（刪除 Passkey 含最後一組警示、撤銷邀請、停用成員、撤銷 API Token、清除 AI 對話），以及 `<title>888keep</title>` 與全站 `tVault` 雙語覆蓋。
 - **同步與跨分頁隔離加固**：修正 `clearLocalVaultCache()` 遺漏 `clearTombstones()`、`clearUnrestoredNotes()` 與同步標記；新增 `BroadcastChannel` + `localStorage` 雙軌事前 barrier（含 15s 輪詢／60s 逾時上限、拒絕未來時間戳、掛載即檢查與 `<Index>` 卸載保護），確保切換帳號、登出或切換空間時不會跨空間殘留資料；`putFile` / `deleteFile` 嚴格驗證 `userId` 與 `activeSpace`（不符即回傳 409）。
 - **Cloudflare R2 原子保護**：家庭空間加密金鑰檔（`encrypted_master_key*.json`）寫入與刪除及 `notes.json` 刪除皆嚴格限管理員；`DELETE` 強制要求 `If-Match`（缺漏回傳 `428`），並透過 R2 原生 `onlyIf` tombstone 替換（搭配 `If-None-Match: *` 原子覆蓋 tombstone）杜絕 TOCTOU 競態；加強 `notes.json` 與金鑰檔 JSON 結構驗證。

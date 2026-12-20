@@ -139,9 +139,9 @@
       --on-scrim: 0 0% 100%;
 
       /* Typeface: JetBrains Mono (bundled locally via @fontsource-variable/jetbrains-mono)
-         with Traditional Chinese system fallbacks for crisp CJK rendering. */
-      --font-sans: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-      --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+         paired with crisp Traditional Chinese system fallbacks so Latin + CJK stay sharp. */
+      --font-sans: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang TC", "Noto Sans TC", "Heiti TC", "Microsoft JhengHei", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+      --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang TC", "Noto Sans TC", monospace;
 
       /* Elevation (M3 levels 1-5). Use shadow-elevation-N, never ad-hoc sizes:
          1 cards, sheets, drawers / 2 menus, popovers, hovered cards /
@@ -160,15 +160,15 @@
       --radius-dialog: 1.75rem;
       --radius-sheet: 1.75rem;
 
-      /* Sidebar */
-      --sidebar-background: 18 100% 98%;
-      --sidebar-foreground: 26 94% 75%;
+      /* Sidebar: seamless background matching main canvas like Google Keep */
+      --sidebar-background: 24 83% 93%;
+      --sidebar-foreground: 38 90% 80%;
       --sidebar-primary: 25 8% 12%;
       --sidebar-primary-foreground: 25 8% 12%;
-      --sidebar-accent: 40 80% 88%;
+      --sidebar-accent: 38 90% 80%;
       --sidebar-accent-foreground: 30 70% 14%;
       --sidebar-border: 24 40% 86%;
-      --sidebar-ring: 35 85% 38%;
+      --sidebar-ring: 32 88% 30%;
 
       /* Note colour palette (ids in lib/note-colors.ts) */
       --note-coral: #edb2a8;
@@ -252,8 +252,8 @@
       --scrim: 0 0% 0%;
       --on-scrim: 0 0% 100%;
 
-      --sidebar-background: 23 29% 5%;
-      --sidebar-foreground: 25 46% 30%;
+      --sidebar-background: 26 32% 10%;
+      --sidebar-foreground: 40 80% 30%;
       --sidebar-primary: 30 12% 92%;
       --sidebar-primary-foreground: 0 0% 100%;
       --sidebar-accent: 40 80% 30%;
@@ -268,8 +268,17 @@
       @apply border-border;
     }
 
+    html {
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+    }
+
     body {
-      @apply bg-background text-text-primary;
+      @apply bg-background text-text-primary text-base;
+      line-height: 1.6;
+      letter-spacing: 0.01em;
       overscroll-behavior-y: none;
     }
   }

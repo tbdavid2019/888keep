@@ -81,9 +81,9 @@ const VaultBanner: React.FC = () => {
     return (
         <>
             {activeSpace === "family" ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-brand/10 border-b border-brand/30 px-4 py-1.5 text-xs text-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-brand/10 border-b border-brand/30 px-4 py-2 text-base text-foreground">
                     <div className="flex items-center gap-2 min-w-0 leading-relaxed">
-                        <Users className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
+                        <Users className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
                         <span className="font-semibold">{tVault("space.familyBannerTitle")}</span>
                         <span className="text-muted-foreground">
                             — {tVault("space.familyBannerDesc")}
@@ -93,36 +93,36 @@ const VaultBanner: React.FC = () => {
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs gap-1.5 shrink-0"
+                        className="h-9 text-base gap-1.5 shrink-0"
                         disabled={isSwitchingSpace}
                         onClick={() => void switchSpace("personal")}
                     >
                         {isSwitchingSpace ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
-                            <Lock className="h-3.5 w-3.5" />
+                            <Lock className="h-4 w-4" />
                         )}
                         {tVault("space.switchToPersonal")}
                     </Button>
                 </div>
             ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 border-b px-4 py-1 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 border-b px-4 py-1.5 text-base text-muted-foreground">
                     <div className="flex items-center gap-2 min-w-0">
-                        <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <span>{tVault("space.personalBannerDesc")}</span>
                     </div>
                     <Button
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-xs gap-1 text-brand hover:text-brand/80 shrink-0"
+                        className="h-9 px-3 text-base gap-1.5 text-brand hover:text-brand/80 shrink-0"
                         disabled={isSwitchingSpace}
                         onClick={() => void switchSpace("family")}
                     >
                         {isSwitchingSpace ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
+                            <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
-                            <Users className="h-3 w-3" />
+                            <Users className="h-4 w-4" />
                         )}
                         {tVault("space.switchToFamily")}
                     </Button>
@@ -130,16 +130,16 @@ const VaultBanner: React.FC = () => {
             )}
 
             {canPromotePasskey && !dismissedPromo && (
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-brand/10 border-b border-brand/25 px-4 py-2 text-xs sm:text-sm text-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-brand/10 border-b border-brand/25 px-4 py-2.5 text-base text-foreground">
                     <div className="flex items-center gap-2 min-w-0 leading-relaxed">
                         <KeyRound className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
                         <span>{tVault("promo.passkeyText")}</span>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                         <Button
                             type="button"
                             size="sm"
-                            className="h-7 text-xs gap-1.5 bg-brand text-brand-foreground hover:bg-brand/90"
+                            className="h-9 text-base gap-1.5 bg-brand text-brand-foreground hover:bg-brand/90"
                             disabled={registering}
                             onClick={handleQuickRegister}
                         >
