@@ -22,6 +22,12 @@ import en from "./locales/en.json";
 import es from "./locales/es.json";
 import fr from "./locales/fr.json";
 import pt from "./locales/pt.json";
+import zhTW from "./web-locales/zh-TW.json";
+
+/** Extra web-only locales bundled without altering native Android/iOS/Rust test contracts. */
+export const WEB_EXTRA_LANGUAGES: Readonly<Record<string, string>> = {
+  "zh-TW": "繁體中文",
+};
 
 /** Writes numbers the way the language does: 1,234 or 1.234. */
 const numbers: FormatterModule = {
@@ -47,6 +53,7 @@ void i18n.init({
     es: { translation: es },
     fr: { translation: fr },
     pt: { translation: pt },
+    "zh-TW": { translation: zhTW },
   },
   // The keys are sentences, so "." and ":" in them are just punctuation.
   keySeparator: false,
@@ -114,9 +121,9 @@ export function setDeviceLanguages(tags: readonly string[]): void {
   deviceTags = tags;
 }
 
-/** Follow the Language setting: "system", or a language code. */
+/** Follow the Language setting: "system", a core language code, or a web-only extra locale (e.g. "zh-TW"). */
 export function setLanguage(setting: string): void {
-  const next = resolveLanguage(setting, deviceTags);
+  const next = setting in WEB_EXTRA_LANGUAGES ? setting : resolveLanguage(setting, deviceTags);
   if (typeof document !== "undefined") {
     document.documentElement.lang = next;
     document.documentElement.dir = isRightToLeft(next) ? "rtl" : "ltr";

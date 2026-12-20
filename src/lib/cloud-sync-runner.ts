@@ -145,7 +145,9 @@ const keepLocalPendingKey = (provider: CloudSyncProvider): string => `${provider
 
 /** Forget an unfinished "Keep local" (disconnect, reset). No `provider`: all of them. */
 export const clearKeepLocalPending = (provider?: CloudSyncProvider): void => {
-    const providers: CloudSyncProvider[] = provider ? [provider] : ["google-drive", "onedrive", "dropbox", "webdav"];
+    const providers: CloudSyncProvider[] = provider
+        ? [provider]
+        : ["google-drive", "onedrive", "dropbox", "webdav", "cloudflare"];
     for (const p of providers) localStorage.removeItem(keepLocalPendingKey(p));
 };
 
@@ -156,6 +158,11 @@ export const clearKeepLocalPending = (provider?: CloudSyncProvider): void => {
  * that, and on web it would be plaintext (C1-21).
  */
 let unrestoredNotes: Note[] | null = null;
+
+/** Drop in-memory unrestored notes when switching accounts or vault spaces so they never leak across boundaries. */
+export const clearUnrestoredNotes = (): void => {
+    unrestoredNotes = null;
+};
 
 /**
  * Puts `notes` back into the local database after a wipe, skipping any the user

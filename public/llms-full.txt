@@ -1,0 +1,73 @@
+# 888keep — Full API & WebMCP Specification
+
+> Self-hosted passwordless family vault on `https://keep.david888.com` (Cloudflare Workers + D1 + R2 + Workers AI).
+
+## 1. Spaces & Storage Model
+
+- `personal` (default when `space` is omitted): isolated per-user space stored at R2 `users/{userId}/notes.json`.
+- `family`: shared emergency family space stored at R2 `shared/family/notes.json`. All invited active members can view and edit.
+
+Payload schema uses `formatVersion: 3`, `tagChanges: []`, `tombstones: []`, `customTags: []`, and `notes: [...]`.
+
+## 2. Authorization (Personal Access Tokens)
+
+External LLMs must **never** ask for Passkeys, Email OTPs, or cookies. Have the user create a scoped token in **888keep → Account & Security (Shield icon) → API Tokens**:
+
+- Raw format: `888k_<random>` (case-sensitive prefix, shown ONCE on creation; only SHA-256 hash stored in D1 `api_tokens`).
+- **Scopes**: `read` is always granted; `write` enables create, update, and soft-delete.
+- **Spaces**: `personal`, `family`, or both.
+- **Expiration**: optional (`30`, `90`, `365` days, or no expiry; API accepts `expiresInDays` in `1..3650` or `0`/omitted).
+- Revocable anytime with one click.
+
+```http
+Authorization: Bearer 888k_your_token_here
+```
+
+## 3. Agent REST API (`/api/agent/v1/*`)
+
+CORS is enabled for authorized browser-based agents (`Authorization`, `Content-Type`).
+
+| Method | Endpoint | Scope | Notes |
+|---|---|---|---|
+| `GET` | `/api/agent/v1/me` | `read` | Returns `{ user: { id, displayName }, token: { id, name, scopes, spaces } }` |
+| `GET` | `/api/agent/v1/notes?space=personal\|family&q=...&tag=...&includeArchived=false&includeDeleted=false&limit=50` | `read` | `limit`: `1..200` (default `50`). `includeArchived`/`includeDeleted` accept `true`/`1`. Returns `{ space, count, notes }` |
+| `GET` | `/api/agent/v1/notes/:id?space=personal\|family` | `read` | Returns `{ note }` (includes archived/deleted if matching ID exists) |
+| `GET` | `/api/agent/v1/tags?space=personal\|family` | `read` | Returns `{ space, tags }` |
+| `POST` | `/api/agent/v1/notes` | `write` | Body: `{ space?, title?, content?, type?: "text"\|"list", tags?: string[], color?, isPinned? }`. Returns `201 { ok: true, note }` |
+| `PATCH` | `/api/agent/v1/notes/:id` | `write` | Body: `{ space?, title?, content?, type?, tags?, color?, isPinned?, isArchived? }`. Rejects editing deleted notes (`409`). Returns `200 { ok: true, note }` |
+| `DELETE` | `/api/agent/v1/notes/:id?space=personal\|family` | `write` | Soft-deletes to Bin (`isDeleted: true`, `isPinned: false`). Returns `200 { ok: true, note }` |
+
+### Limits & Allowed Values
+- JSON request body cap: **128 KiB** (`413` if exceeded).
+- `title`: max **1,000** chars; `content`: max **20,000** chars (matches web app `src/lib/note-limits.ts`).
+- `tags`: max **20** unique items, max **40** chars each (`#` prefix stripped).
+- `color`: one of `default`, `coral`, `peach`, `sand`, `mint`, `sage`, `fog`, `storm`, `dusk`, `blossom`, `clay`, `chalk`.
+- At least one of `title` or `content` must be non-empty on `POST` and after `PATCH`.
+
+### HTTP Error Codes
+- `400`: Invalid JSON, invalid `space`/`color`/`noteId`, missing required `title`/`content`.
+- `401`: Missing, invalid, revoked, or expired Bearer token.
+- `403`: Missing `write` scope or unauthorized `space`.
+- `404`: Note ID or endpoint not found.
+- `409`: Either (a) client-side E2EE (PIN) is enabled on that space (message contains `E2EE (PIN)`), (b) attempting to `PATCH` a deleted note, or (c) concurrent R2 write conflict after 3 retries (safe to retry once).
+- `413`: Request body exceeds 128 KiB.
+- `503`: Database or R2 Vault binding unavailable.
+
+## 4. In-Browser WebMCP Tools
+
+When signed in on a WebMCP-capable browser (`navigator.modelContext` preferred, or `document.modelContext`), the active tab registers these tools scoped to the currently open space (read outputs exclude inline image blobs):
+
+| Tool | Read-Only | Parameters | Output |
+|---|---|---|---|
+| `888keep_list_notes` | `true` | `{ tag?: string, limit?: number (1..100, default 30) }` | `{ space, count, notes[] }` (sorted by `updatedAt DESC`, snippet capped at 1,200 chars) |
+| `888keep_search_notes` | `true` | `{ query: string }` | `{ space, query, count, notes[] }` (max 30) |
+| `888keep_get_note` | `true` | `{ id: string }` | `{ space, note }` (`hasImages`, `createdAt`, `isDeleted` included) |
+| `888keep_list_tags` | `true` | `{}` | `{ space, tags: string[] }` |
+| `888keep_create_note` | `false` | `{ title?: string (<=1000), content?: string (<=20000), tags?: string[] (<=20), type?: "text"\|"list" }` | `{ ok: true, space, note }` (triggers local refresh + auto-sync) |
+| `888keep_ask_ai` | `true` | `{ question: string (<=1000) }` | `{ space, answer, modelUsed, truncatedCount }` (registered only when `aiEnabled: true`) |
+
+## 5. Related Links
+
+- Index: `/llms.txt`
+- Skill Guide: `/SKILL.md`
+- Changelog: `/CHANGELOG.md`

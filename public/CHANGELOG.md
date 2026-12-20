@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), but this project does not adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) because there is no public API.
 
+## 2026-12-20
+
+### Added
+- Passwordless authentication on Cloudflare Workers: Passkey (WebAuthn/FIDO2 with Conditional UI & Signal API sync) as primary sign-in and 6-digit Email OTP (Resend + AWS SES fallback) as secondary sign-in.
+- Extensible pre-login language switcher (`繁體中文` / `English`, designed for adding more locales).
+- Invite-only family member management backed by Cloudflare D1 (`ADMIN_EMAIL` bootstrap, email & shareable invite links, revoke & member controls).
+- Dual-space Cloudflare R2 cloud vault sync: isolated `personal` vault (`users/{userId}/...`) + shared `family` emergency vault (`shared/family/...`), with automatic local cache clearing on space switch or sign-out.
+- Multi-provider AI / LLM assistant: automatic note hashtag generation, grounded note Q&A, live model discovery, and ordered fallback chain supporting OpenAI-compatible APIs + Cloudflare Workers AI (`env.AI`).
+- Personal LLM access: scoped revocable Bearer API tokens (`888k_...`, D1 `api_tokens`) for `/api/agent/v1/*`, `/SKILL.md`, `/llms.txt`, `/llms-full.txt`, and feature-detected WebMCP in-browser tools.
+- Keyboard shortcuts (`Shift+S` space switch, `/` or `Cmd/Ctrl+K` search, `?` cheat sheet) and bundled `JetBrains Mono` typography.
+- Full Traditional Chinese (`zh-TW`) localization with segmented toggle buttons (`繁體中文` / `English`).
+- Date-based root `CHANGELOG.md` and LLM installation guide (`AI_INSTALL_GUIDELINE.md`).
+
+### Changed & Hardened
+- Fixed WCAG contrast on `--brand` and `--secondary` buttons in light/dark themes, removed stray UI emojis, added confirmation dialogs for destructive credential/member/token actions, and fixed `SyncDialog` routing for `cfvault`.
+- Hardened R2 conditional writes/deletes (`If-Match` required with atomic tombstone replacement, admin-only family key files), cross-tab space/account switch barriers, strict `userId`/`space` checks, atomic OTP cooldown & uniform error messaging, WebAuthn challenge caps, SMTP timeout socket cleanup, Agent API v3 format + CORS, and AI gateway timeouts/truncation notices.
+
 ## [6.5.0] - 2026-12-17
 
 ### Added

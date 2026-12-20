@@ -1,0 +1,14 @@
+# 888keep
+
+> 888keep is a self-hosted, passwordless family note-taking and emergency vault on Cloudflare Workers (`https://keep.david888.com`). It uses Passkey + Email OTP login, isolated Personal and shared Family R2 spaces, multi-provider LLM fallback (Cloudflare Workers AI + OpenAI-compatible APIs), WebMCP in-browser tools, and scoped Bearer API Tokens.
+
+## Core Pages & Services
+
+- [888keep App](https://keep.david888.com/): Passwordless Passkey / Email OTP sign-in, Personal Vault, and Family Emergency Shared Vault (Traditional Chinese / English).
+- [Changelog](https://keep.david888.com/CHANGELOG.md): Date-based (`YYYY-MM-DD`) update history.
+
+## AI Agent & API Discovery
+
+- [Agent Skill Guide (SKILL.md)](https://keep.david888.com/SKILL.md): Practical guide for authorized personal LLMs using WebMCP or Bearer API Tokens (`888k_...`).
+- [Full API & Tool Spec (llms-full.txt)](https://keep.david888.com/llms-full.txt): Complete REST API contract, error codes, field limits, and WebMCP tool schemas.
+- [Agent REST API Base](https://keep.david888.com/api/agent/v1): Requires `Authorization: Bearer 888k_...` created in Account & Security -> API Tokens.

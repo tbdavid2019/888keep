@@ -2,9 +2,19 @@
 
 888keep 是 [Open Keep](https://github.com/HotshotJacko1/Open-Keep) 的 fork，感謝原作者 HotshotJacko1 做出這個開源、local-first 的筆記 app，並以 AGPL-3.0 授權釋出。本 fork 沿用 AGPL-3.0。
 
-這個 fork 新增了 **Cloudflare Worker selfhost 部署**：官方 self-host 版原本是 nginx Docker 容器，這裡改成跑在 Cloudflare Workers 上——靜態站由 Workers Static Assets 提供，`/config.js` 由 Worker 依環境變數即時生成，`/webdav/*` 由 Worker 轉發到你的 WebDAV 伺服器（例如 Nextcloud）繞過瀏覽器 CORS。筆記仍存在瀏覽器本地加密，伺服器不存筆記；同步只支援 WebDAV，與官方 self-host 版相同。
+這個 fork 新增了完整的 **Cloudflare Workers 家庭自架版**：
+- **無密碼登入**：Passkey（WebAuthn/FIDO2）為主、Email OTP（Resend + AWS SES 雙備援）為輔，登入前支援繁體中文 / English 多語系切換（可擴充）。
+- **家庭邀請制與雙空間雲端同步（D1 + R2）**：每位成員擁有獨立的「個人筆記」空間，並可一鍵切換至「家庭緊急共享」筆記庫。
+- **AI / LLM 輔助**：支援 OpenAI 相容 API 與 Cloudflare Workers AI、多節點自動 Fallback、動態取得 Models 清單、自動產生 Hashtag 與筆記輔助問答。
 
-部署步驟、環境變數與限制說明見 [CLOUDFLARE.md](CLOUDFLARE.md)。以下為原專案 README，內容未刪改。
+相關文件與 Agent Discovery：
+- **[AI_INSTALL_GUIDELINE.md](AI_INSTALL_GUIDELINE.md)**：給未來 LLM / AI Agent 協助使用者安裝、設定 Secret 與部署的標準指南
+- **[public/SKILL.md](public/SKILL.md)**：授權個人 LLM 操作讀取 888keep 的 Skill 指南（WebMCP + Bearer API Token）
+- **[public/llms.txt](public/llms.txt)** / **[public/llms-full.txt](public/llms-full.txt)**：llmstxt.org 標準索引與完整 API 規格
+- **[CHANGELOG.md](CHANGELOG.md)**：以日期為主的專案變更紀錄
+- **[CLOUDFLARE.md](CLOUDFLARE.md)**：Cloudflare Workers 部署、環境變數與 Secrets 說明
+
+以下為原專案 README，內容未刪改。
 
 ---
 

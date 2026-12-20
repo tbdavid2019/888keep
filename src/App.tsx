@@ -12,6 +12,8 @@ import NotFound from "./pages/NotFound";
 
 import LockScreen from "./components/LockScreen";
 import InstallAppDialog from "./components/InstallAppDialog";
+import AuthGate from "./components/AuthGate";
+import { VaultAuthProvider, useVaultAuth } from "./context/vault-auth-provider";
 import { Button } from "@/components/ui/button";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { checkDatabaseStatus, initializeDatabase, clearAllData, setSecureWindow, verifyEncryptionPin } from "./lib/note-storage";
@@ -50,7 +52,8 @@ const stripQueryForAnalytics: BeforeSend = (event) => {
   return { ...event, url: url.toString() };
 };
 
-const App = () => {
+const AppContent = () => {
+  const { authEnabled, isLoading: isAuthLoading, isAuthenticated, user, activeSpace, vaultEpoch, isSwitchingSpace } = useVaultAuth();
   const [appState, setAppState] = useState<'loading' | 'setup' | 'locked' | 'ready'>('loading');
   // Locked again after a trip to the background (C3-27), as opposed to at launch.
   // The database is still open then, so unlocking only has to check the PIN.
@@ -323,6 +326,34 @@ const App = () => {
     );
   }
 
+  if (authEnabled && isAuthLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (authEnabled && isSwitchingSpace) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background text-sm text-muted-foreground">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand border-t-transparent" />
+        <span>{t("Loading...")}</span>
+      </div>
+    );
+  }
+
+  if (authEnabled && !isAuthenticated) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <Sonner />
+          <AuthGate />
+        </TooltipProvider>
+      </QueryClientProvider>
+    );
+  }
+
   return (
     <QueryClientProvider client={queryClient}>
       {/* Redraws the screens when the language changes. Inside App, so the lock state survives. */}
@@ -360,7 +391,10 @@ const App = () => {
           <InstallAppDialog />
           <BrowserRouter>
             <Routes>
-              <Route path="/" element={<Index />} />
+              <Route
+                path="/"
+                element={<Index key={authEnabled ? `${user?.id ?? "anon"}:${activeSpace}:${vaultEpoch}` : "local"} />}
+              />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>
@@ -373,5 +407,11 @@ const App = () => {
     </QueryClientProvider>
   );
 };
+
+const App = () => (
+  <VaultAuthProvider>
+    <AppContent />
+  </VaultAuthProvider>
+);
 
 export default App;

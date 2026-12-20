@@ -1,0 +1,225 @@
+// Copyright (c) 2026. Licensed under AGPLv3.
+// Multi-user isolated & family-shared vault sync API backed by Cloudflare R2.
+//
+// Spaces:
+//   - "personal": strictly isolated per authenticated user -> users/{userId}/{file}
+//   - "family":   shared emergency / family vault -> shared/family/{file}
+//
+// Security & Concurrency:
+//   - Uses R2 native atomic conditional writes (`onlyIf: Headers`) for If-Match / If-None-Match (412).
+//   - Always stores and serves fixed `application/json; charset=utf-8` (never echoes client Content-Type)
+//     to prevent same-origin stored XSS.
+//   - Enforces maximum upload body size (25 MiB).
+
+import { getAuthenticatedUser } from "./auth.js";
+import { isSameOriginRequest, jsonResponse, safeDecodeURIComponent, setSecurityHeaders } from "./crypto-utils.js";
+
+export const ALLOWED_SPACES = new Set(["personal", "family"]);
+const ALLOWED_FILES = new Set([
+    "notes.json",
+    "encrypted_master_key.json",
+    "encrypted_master_key_v2.json",
+]);
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MiB
+const sharedDecoder = new TextDecoder();
+
+export const vaultKeyFor = (space, userId, fileName = "notes.json") =>
+    space === "personal" ? `users/${userId}/${fileName}` : `shared/family/${fileName}`;
+
+const isKeyFile = (fileName) =>
+    fileName === "encrypted_master_key.json" || fileName === "encrypted_master_key_v2.json";
+
+const isValidNotesPayload = (parsed) => {
+    if (typeof parsed === "string") return parsed.length > 0; // encrypted base64/JSON blob
+    if (Array.isArray(parsed)) return true; // legacy array format
+    if (parsed && typeof parsed === "object" && Array.isArray(parsed.notes)) return true; // current formatVersion 1-3
+    return false;
+};
+
+const isValidKeyPayload = (parsed) => {
+    if (typeof parsed === "string") return parsed.length > 0;
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+};
+
+export const handleVaultApi = async (request, env, url) => {
+    if (!env.VAULT) {
+        return jsonResponse({ error: "Vault storage (R2) is not configured." }, 503);
+    }
+
+    const method = request.method;
+    if (method !== "GET" && method !== "HEAD" && !isSameOriginRequest(request, url)) {
+        return jsonResponse({ error: "Cross-origin request rejected." }, 403);
+    }
+
+    const user = await getAuthenticatedUser(request, env, url);
+    if (!user) {
+        return jsonResponse({ error: "Authentication required." }, 401);
+    }
+
+    // Defense-in-depth against stale browser tabs writing after another tab switched users
+    const expectedUserId = request.headers.get("x-vault-user-id");
+    if (expectedUserId && expectedUserId !== user.id) {
+        return jsonResponse({ error: "Active account changed in another tab. Please reload." }, 409);
+    }
+
+    // Expected path: /api/vault/:space/files/:fileName
+    const match = url.pathname.match(/^\/api\/vault\/([^/]+)\/files\/([^/]+)$/);
+    if (!match) {
+        return jsonResponse({ error: "Not found." }, 404);
+    }
+
+    const space = safeDecodeURIComponent(match[1]);
+    const fileName = safeDecodeURIComponent(match[2]);
+
+    if (!space || !fileName || !ALLOWED_SPACES.has(space) || !ALLOWED_FILES.has(fileName)) {
+        return jsonResponse({ error: "Invalid vault space or file name." }, 400);
+    }
+
+    // Single-family invite-only vault: only active invited members/admins can access family space
+    if (space === "family" && user.role !== "admin" && user.role !== "member") {
+        return jsonResponse({ error: "Family vault access denied." }, 403);
+    }
+
+    // Defense-in-depth against stale browser tabs writing to the wrong space after a switch
+    const expectedSpace = request.headers.get("x-vault-space");
+    if (expectedSpace && expectedSpace !== space) {
+        return jsonResponse({ error: "Active vault space changed in another tab. Please reload." }, 409);
+    }
+
+    const key = vaultKeyFor(space, user.id, fileName);
+
+    if (method === "GET" || method === "HEAD") {
+        const obj = await env.VAULT.get(key);
+        if (!obj || obj.customMetadata?.tombstone === "1") {
+            const headers = new Headers({ "Cache-Control": "no-store" });
+            setSecurityHeaders(headers);
+            return new Response(null, { status: 404, headers });
+        }
+
+        // Always serve fixed application/json + nosniff (never trust stored/client Content-Type)
+        const headers = new Headers({
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Disposition": "attachment",
+            ETag: obj.httpEtag,
+            "Cache-Control": "no-store",
+        });
+        setSecurityHeaders(headers);
+        return new Response(method === "HEAD" ? null : obj.body, {
+            status: 200,
+            headers,
+        });
+    }
+
+    if (method === "PUT") {
+        // Only admins may overwrite shared family encryption master-key files
+        if (space === "family" && isKeyFile(fileName) && user.role !== "admin") {
+            return jsonResponse({ error: "Only administrators can modify shared family encryption keys." }, 403);
+        }
+
+        const contentLength = Number(request.headers.get("content-length") || 0);
+        if (Number.isFinite(contentLength) && contentLength > MAX_UPLOAD_BYTES) {
+            return jsonResponse({ error: "Upload exceeds maximum allowed size (25 MB)." }, 413);
+        }
+
+        const body = await request.arrayBuffer();
+        if (body.byteLength > MAX_UPLOAD_BYTES) {
+            return jsonResponse({ error: "Upload exceeds maximum allowed size (25 MB)." }, 413);
+        }
+
+        // Validate payload shape before persisting to R2
+        try {
+            const text = sharedDecoder.decode(body).trim();
+            if (!text) {
+                return jsonResponse({ error: "Vault file content cannot be empty." }, 400);
+            }
+            const parsed = JSON.parse(text);
+            const valid = isKeyFile(fileName) ? isValidKeyPayload(parsed) : isValidNotesPayload(parsed);
+            if (!valid) {
+                return jsonResponse({ error: "Invalid vault file payload structure." }, 400);
+            }
+        } catch {
+            return jsonResponse({ error: "Vault file content must be valid JSON." }, 400);
+        }
+
+        // Atomic R2 conditional write using native `onlyIf` Headers
+        const ifMatch = request.headers.get("if-match");
+        const ifNoneMatch = request.headers.get("if-none-match");
+        let onlyIf;
+        if (ifMatch || ifNoneMatch) {
+            const condHeaders = new Headers();
+            if (ifMatch) condHeaders.set("if-match", ifMatch);
+            if (ifNoneMatch) condHeaders.set("if-none-match", ifNoneMatch);
+            onlyIf = condHeaders;
+        }
+
+        const putOpts = {
+            httpMetadata: {
+                contentType: "application/json; charset=utf-8",
+            },
+            customMetadata: {
+                updatedBy: user.id,
+                space,
+            },
+        };
+
+        let putResult = await env.VAULT.put(key, body, {
+            ...(onlyIf ? { onlyIf } : {}),
+            ...putOpts,
+        });
+
+        // If `If-None-Match: *` hit a tombstone left by an atomic conditional DELETE,
+        // atomically replace that exact tombstone using `etagMatches` (still zero TOCTOU race).
+        if (putResult === null && ifNoneMatch === "*" && !ifMatch) {
+            const head = await env.VAULT.head(key);
+            if (head && head.customMetadata?.tombstone === "1") {
+                putResult = await env.VAULT.put(key, body, {
+                    onlyIf: { etagMatches: head.httpEtag },
+                    ...putOpts,
+                });
+            }
+        }
+
+        if (putResult === null) {
+            return jsonResponse({ error: "Precondition failed (412)." }, 412);
+        }
+
+        const headers = new Headers({
+            "Cache-Control": "no-store",
+            ...(putResult?.httpEtag ? { ETag: putResult.httpEtag } : {}),
+        });
+        setSecurityHeaders(headers);
+        return new Response(null, { status: 204, headers });
+    }
+
+    if (method === "DELETE") {
+        // Only admins may delete shared family vault files or shared encryption keys
+        if (space === "family" && user.role !== "admin") {
+            return jsonResponse({ error: "Only administrators can delete shared family vault files." }, 403);
+        }
+        const ifMatch = request.headers.get("if-match");
+        if (!ifMatch) {
+            return jsonResponse({ error: "If-Match header is required to delete vault files." }, 428);
+        }
+        // R2 delete() does not accept `onlyIf`; replace atomically with a tombstone object
+        // guarded by native R2 `onlyIf: Headers` so a concurrent newer write is never erased.
+        const condHeaders = new Headers();
+        condHeaders.set("if-match", ifMatch);
+        const tombResult = await env.VAULT.put(key, "{}", {
+            onlyIf: condHeaders,
+            httpMetadata: { contentType: "application/json; charset=utf-8" },
+            customMetadata: {
+                updatedBy: user.id,
+                space,
+                tombstone: "1",
+            },
+        });
+        if (tombResult === null) {
+            return jsonResponse({ error: "Precondition failed (412)." }, 412);
+        }
+        const headers = new Headers({ "Cache-Control": "no-store" });
+        setSecurityHeaders(headers);
+        return new Response(null, { status: 204, headers });
+    }
+
+    return jsonResponse({ error: "Method not allowed." }, 405);
+};

@@ -5,7 +5,7 @@ import { t } from "@/i18n";
 import { cn, safeRandomUUID } from "@/lib/utils";
 import { Note } from "@/types/note";
 import { toast } from "sonner";
-import { showSuccess } from "@/utils/toast";
+import { showSuccess, showError } from "@/utils/toast";
 import {
     Dialog,
     DialogContent,
@@ -21,7 +21,10 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Upload, Bell, Info, Palette, Copy, Share2 } from "lucide-react";
+import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Upload, Bell, Info, Palette, Copy, Share2, Sparkles, Loader2 } from "lucide-react";
+import { generateNoteHashtags } from "@/lib/ai-client";
+import { getRuntimeConfig } from "@/lib/runtime-config";
+import { useVaultLocale } from "@/lib/vault-i18n";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -136,6 +139,14 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     const [isPinned, setIsPinned] = useState(false);
     const [isArchived, setIsArchived] = useState(false);
     const [isLabelsOpen, setIsLabelsOpen] = useState(false);
+    const [isGeneratingTags, setIsGeneratingTags] = useState(false);
+    const editorSessionRef = useRef(0);
+    const { locale, tVault } = useVaultLocale();
+    const aiEnabled = Boolean(getRuntimeConfig().aiEnabled);
+    useEffect(() => {
+        editorSessionRef.current += 1;
+        setIsGeneratingTags(false);
+    }, [isOpen, initialNote?.id]);
     const [showFormatting, setShowFormatting] = useState(false);
     const [images, setImages] = useState<string[]>([]);
     // Display src per stored path: null if it couldn't be read, absent while loading.
@@ -777,6 +788,45 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
             newTags = [...currentTags, tagToAddOrRemove];
         }
         setTags(newTags.join(", "));
+    };
+
+    const handleGenerateAiTags = async () => {
+        if (isGeneratingTags || isDeleted) return;
+        const plainContent = content.trim();
+        if (!title.trim() && !plainContent) {
+            showError(tVault("ai.noNotes"));
+            return;
+        }
+        const reqSession = editorSessionRef.current;
+        setIsGeneratingTags(true);
+        try {
+            const res = await generateNoteHashtags({
+                title: title.trim(),
+                content: plainContent,
+                existingTags: availableTags,
+                locale,
+            });
+            // Ignore response if the editor was closed or switched to another note (including another unsaved note)
+            if (editorSessionRef.current !== reqSession) return;
+            if (!res.ok || !res.data.tags || res.data.tags.length === 0) {
+                showError(res.data.error || tVault("ai.tagsFailed"));
+                return;
+            }
+            const suggested = res.data.tags;
+            setTags((prev) => {
+                const existing = prev.split(",").map((s) => s.trim()).filter(Boolean);
+                return Array.from(new Set([...existing, ...suggested])).join(", ");
+            });
+            showSuccess(tVault("ai.tagsAdded", { tags: suggested.map((tag) => `#${tag}`).join(" ") }));
+        } catch {
+            if (editorSessionRef.current === reqSession) {
+                showError(tVault("auth.errNetwork"));
+            }
+        } finally {
+            if (editorSessionRef.current === reqSession) {
+                setIsGeneratingTags(false);
+            }
+        }
     };
 
     // Calculate tag states for NoteLabels
@@ -1431,6 +1481,31 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
                             </DropdownMenu>
+
+                            {aiEnabled && !isDeleted && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => void handleGenerateAiTags()}
+                                            disabled={isGeneratingTags}
+                                            className="h-9 px-2.5 gap-1 text-brand hover:text-brand/80"
+                                        >
+                                            {isGeneratingTags ? (
+                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                            ) : (
+                                                <Sparkles className="h-4 w-4" />
+                                            )}
+                                            <span className="text-xs font-medium hidden sm:inline">
+                                                {isGeneratingTags ? tVault("ai.generatingTags") : tVault("ai.generateTags")}
+                                            </span>
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent><p>{tVault("ai.generateTags")}</p></TooltipContent>
+                                </Tooltip>
+                            )}
 
                             <Tooltip>
                                 <TooltipTrigger asChild>

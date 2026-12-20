@@ -87,11 +87,11 @@
       /* Neutral actions: primary = unselected text, secondary = unselected icon */
       --primary: 25 6% 62%;
       --primary-foreground: 25 8% 12%;
-      --secondary: 25 5% 45%;
-      --secondary-foreground: 25 8% 12%;
+      --secondary: 26 38% 88%;
+      --secondary-foreground: 20 14% 12%;
 
-      /* Brand amber (switches, toast actions, focus ring on sidebar) */
-      --brand: 35 85% 38%;
+      /* Brand amber (switches, toast actions, primary 888keep CTAs; >= 6:1 contrast with white) */
+      --brand: 32 88% 30%;
       --brand-foreground: 0 0% 100%;
       /* Tinted container: FAB, selected segments/nav items */
       --brand-container: 38 90% 80%;
@@ -138,12 +138,10 @@
       --scrim: 0 0% 0%;
       --on-scrim: 0 0% 100%;
 
-      /* Typeface: Google Sans Flex, bundled via @fontsource-variable (imported
-         in main.tsx). It has no Arabic-script letters, so Persian and Arabic
-         come from Vazirmatn (also bundled) rather than whichever system font
-         the device has, which kept mixed lines from lining up. Other scripts
-         fall back to the platform's system font. */
-      --font-sans: "Google Sans Flex Variable", "Vazirmatn Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+      /* Typeface: JetBrains Mono (bundled locally via @fontsource-variable/jetbrains-mono)
+         with Traditional Chinese system fallbacks for crisp CJK rendering. */
+      --font-sans: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+      --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
       /* Elevation (M3 levels 1-5). Use shadow-elevation-N, never ad-hoc sizes:
          1 cards, sheets, drawers / 2 menus, popovers, hovered cards /
@@ -216,8 +214,8 @@
 
       --primary: 25 6% 33%;
       --primary-foreground: 30 12% 92%;
-      --secondary: 25 5% 60%;
-      --secondary-foreground: 30 12% 92%;
+      --secondary: 24 16% 22%;
+      --secondary-foreground: 30 20% 92%;
 
       --brand: 38 90% 65%;
       --brand-foreground: 30 70% 14%;

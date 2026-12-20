@@ -9,9 +9,16 @@
     "name": "888keep",
     "main": "worker/index.js",
     "compatibility_date": "2025-09-01",
+    "compatibility_flags": ["nodejs_compat"],
+    "routes": [
+        {
+            "pattern": "keep.david888.com",
+            "custom_domain": true
+        }
+    ],
     "assets": {
         // The self-hosted build output. The Worker runs first for every
-        // request so it can answer /config.js and forward /webdav/*;
+        // request so it can answer /config.js, /api/*, and forward /webdav/*;
         // everything else is served from here, with index.html as the
         // fallback for paths that are not files (the app has one page).
         "directory": "./dist",
@@ -19,24 +26,44 @@
         "not_found_handling": "single-page-application",
         "run_worker_first": true
     },
-    // Settings, the same OPENKEEP_* variables the Docker image took
-    // (SELF_HOSTING.md). Uncomment and fill in, or set them in the
-    // Cloudflare dashboard under the Worker's Settings > Variables.
-    // Note: values set here overwrite dashboard values on every deploy.
+    "d1_databases": [
+        {
+            "binding": "DB",
+            "database_name": "888keep-db",
+            "database_id": "92d1ae5a-8a3b-4666-aa1e-5cedc6051f77"
+        }
+    ],
+    "r2_buckets": [
+        {
+            "binding": "VAULT",
+            "bucket_name": "888keep-vault"
+        }
+    ],
+    "ai": {
+        "binding": "AI"
+    },
+    // Public non-secret configuration.
+    // Only real credentials (SMTP_PRIMARY_USER, SMTP_PRIMARY_PASS, SMTP_FALLBACK_USER,
+    // SMTP_FALLBACK_PASS, RESEND_API_KEY, LLM_*_API_KEY) use `wrangler secret put`.
     "vars": {
-        // Forward /webdav/ on this site to your WebDAV server, so the
-        // browser sees one site and the server needs no CORS setup.
-        // Just the server's address, optionally with a path; no trailing
-        // parts like /remote.php. Must be public HTTPS: a Worker cannot
-        // reach a server on your home network.
-        // "OPENKEEP_WEBDAV_UPSTREAM": "https://cloud.example.com",
-        //
-        // The WebDAV address the connect form starts with. Defaults to
-        // /webdav/ when forwarding is on. For Nextcloud:
-        // "OPENKEEP_WEBDAV_URL": "/webdav/remote.php/dav/files/",
-        //
-        // The folder the connect form starts with. Defaults to "Open Keep".
-        // "OPENKEEP_WEBDAV_FOLDER": "Notes"
+        "RP_NAME": "888keep",
+        "RP_ID": "keep.david888.com",
+        "APP_ORIGIN": "https://keep.david888.com",
+        "ADMIN_EMAIL": "oobwei@gmail.com",
+        "EMAIL_FROM": "888keep <no-reply@aiurl.tw>",
+        "SMTP_PRIMARY_HOST": "email-smtp.ap-northeast-1.amazonaws.com",
+        "SMTP_PRIMARY_PORT": "587",
+        "SMTP_PRIMARY_FROM": "888keep <no-reply@aiurl.tw>",
+        "SMTP_FALLBACK_HOST": "ztbcbgaxmraf.edpv.mail-manager-smtp.amazonaws.com",
+        "SMTP_FALLBACK_PORT": "587",
+        "SMTP_FALLBACK_FROM": "888keep <no-reply@vip.david888.com>",
+        "RESEND_FROM": "888keep <no-reply@vip.david888.com>",
+        "LLM_PRIMARY_BASE_URL": "https://api.openai.com/v1",
+        "LLM_PRIMARY_MODEL": "gpt-4o-mini",
+        "LLM_FALLBACK_1_BASE_URL": "https://api.groq.com/openai/v1",
+        "LLM_FALLBACK_1_MODEL": "llama-3.3-70b-versatile",
+        "LLM_FALLBACK_2_BASE_URL": "",
+        "LLM_FALLBACK_2_MODEL": "auto"
     },
     "observability": {
         "enabled": true

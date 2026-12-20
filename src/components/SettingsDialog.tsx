@@ -60,6 +60,7 @@ import { saveFile } from "@/lib/save-file";
 import { showSuccess, showError } from "@/utils/toast";
 import { Capacitor } from "@capacitor/core";
 import { desktopOs, isDesktopApp } from "@/lib/platform";
+import { getRuntimeConfig } from "@/lib/runtime-config";
 import { getDesktopInfo, quitDesktopApp } from "@/lib/desktop-info";
 import { getWidgetTheme, setWidgetTheme, type WidgetTheme } from "@/lib/widget-options";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
@@ -93,12 +94,20 @@ const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose, notes,
   const [widgetTheme, setWidgetThemeState] = useState<WidgetTheme>(getWidgetTheme);
   const [isSyncDialogOpen, setIsSyncDialogOpen] = useState(false);
   const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(false);
-  const [defaultTypingArea, setDefaultTypingArea] = useState<"title" | "body">(
-    () => (localStorage.getItem("default-typing-area") as "title" | "body") || "body"
-  );
+  const [defaultTypingArea, setDefaultTypingArea] = useState<"title" | "body">(() => {
+    try {
+      return (localStorage.getItem("default-typing-area") as "title" | "body") || "body";
+    } catch {
+      return "body";
+    }
+  });
 
   useEffect(() => {
-    localStorage.setItem("default-typing-area", defaultTypingArea);
+    try {
+      localStorage.setItem("default-typing-area", defaultTypingArea);
+    } catch {
+      // Ignore
+    }
   }, [defaultTypingArea]);
   const [isAppLockDialogOpen, setIsAppLockDialogOpen] = useState(false);
   const [isChangePinDialogOpen, setIsChangePinDialogOpen] = useState(false);
@@ -399,6 +408,8 @@ PIN code: ${pinCode || 'Not set'}`;
   };
 
 
+  const isSelfHostedVault = Boolean(getRuntimeConfig().authEnabled);
+
   return (
     <>
       <Dialog open={isOpen} onOpenChange={onClose}>
@@ -547,7 +558,7 @@ PIN code: ${pinCode || 'Not set'}`;
                 <Button
                   variant="outline"
                   onClick={handleExportAll}
-                  disabled={isExporting || notes.length === 0}
+                  disabled={isExporting || notes.filter((n) => !n.isDeleted).length === 0}
                   className="justify-start"
                 >
                   {isExporting ? <Loader2 className="h-4 w-4 me-2 animate-spin" /> : <Upload className="h-4 w-4 me-2" />}
@@ -599,9 +610,8 @@ PIN code: ${pinCode || 'Not set'}`;
               </Button>
             </div>
 
-            {/* Desktop browsers only: the bridge needs a local MCP server on
-                the same machine, which a phone can't provide. */}
-            {!Capacitor.isNativePlatform() && (
+            {/* Desktop browsers only: hide upstream Open Keep MCP bridge in 888keep self-hosted vault mode */}
+            {!Capacitor.isNativePlatform() && !isSelfHostedVault && (
               <div className="flex flex-col gap-2 mt-4">
                 <Label>{t("AI")}</Label>
                 <Button variant="outline" onClick={() => setIsAiAssistantOpen(true)} className="w-full justify-start text-start">
@@ -620,6 +630,7 @@ PIN code: ${pinCode || 'Not set'}`;
                 </span>
                 <ToggleGroup
                   type="single"
+                  aria-label={t("Default Typing Area")}
                   value={defaultTypingArea}
                   onValueChange={(value: "title" | "body") => {
                     if (value) setDefaultTypingArea(value);
@@ -648,47 +659,51 @@ PIN code: ${pinCode || 'Not set'}`;
 
             <div className="flex flex-col gap-2 mt-4">
               <Label>{t("About")}</Label>
-              <Button
-                variant="outline"
-                onClick={handleFeedbackEmail}
-                className="w-full justify-start"
-              >
-                <Mail className="h-4 w-4 me-2" />{" "}{t("Feedback, Suggestions, & Support")}
-              </Button>
               <ChangelogDialog />
-              <Button
-                variant="outline"
-                onClick={() => window.open("https://www.reddit.com/r/OpenKeep/", "_blank")}
-                className="w-full justify-start"
-              >
-                <MessageSquare className="h-4 w-4 me-2" />{" "}{t("Join the Reddit Community")}
-              </Button>
-              {/* Play's payments policy: in the Play build, support goes through Play Billing. */}
-              {isPlayBillingAvailable() ? (
-                <SupportDialog />
-              ) : canLinkToKofi() && (
-                <Button
-                  variant="outline"
-                  onClick={() => window.open(KOFI_URL, "_blank")}
-                  className="w-full justify-start"
-                >
-                  <img
-                    src={kofiLogo}
-                    alt="Ko-fi"
-                    className="h-4 w-4 me-2 object-contain"
-                  />
-                  {t("Donate to Support the Project")}
-                </Button>
+              {!isSelfHostedVault && (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={handleFeedbackEmail}
+                    className="w-full justify-start"
+                  >
+                    <Mail className="h-4 w-4 me-2" />{" "}{t("Feedback, Suggestions, & Support")}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => window.open("https://www.reddit.com/r/OpenKeep/", "_blank")}
+                    className="w-full justify-start"
+                  >
+                    <MessageSquare className="h-4 w-4 me-2" />{" "}{t("Join the Reddit Community")}
+                  </Button>
+                  {/* Play's payments policy: in the Play build, support goes through Play Billing. */}
+                  {isPlayBillingAvailable() ? (
+                    <SupportDialog />
+                  ) : canLinkToKofi() && (
+                    <Button
+                      variant="outline"
+                      onClick={() => window.open(KOFI_URL, "_blank")}
+                      className="w-full justify-start"
+                    >
+                      <img
+                        src={kofiLogo}
+                        alt="Ko-fi"
+                        className="h-4 w-4 me-2 object-contain"
+                      />
+                      {t("Donate to Support the Project")}
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    onClick={() => window.open("https://openkeep.net/", "_blank")}
+                    className="w-full justify-start"
+                  >
+                    <Laptop className="h-4 w-4 me-2" />{" "}{t("Website")}
+                  </Button>
+                  <LegalDialog docId="privacy" />
+                  <LegalDialog docId="terms" />
+                </>
               )}
-              <Button
-                variant="outline"
-                onClick={() => window.open("https://openkeep.net/", "_blank")}
-                className="w-full justify-start"
-              >
-                <Laptop className="h-4 w-4 me-2" />{" "}{t("Website")}
-              </Button>
-              <LegalDialog docId="privacy" />
-              <LegalDialog docId="terms" />
             </div>
 
             {/* Supabase User PIN */}
@@ -701,13 +716,17 @@ PIN code: ${pinCode || 'Not set'}`;
               </div>
             )}
 
-            <div className="flex items-center justify-between mt-2">
-              <Label className="text-sm text-text-primary font-medium">{t("App Version")}</Label>
-              <span className="text-xs text-text-primary max-w-[60%] truncate">
-                {appVersion}
-              </span>
-            </div>
-            <CheckForUpdatesButton />
+            {!isSelfHostedVault && (
+              <>
+                <div className="flex items-center justify-between mt-2">
+                  <Label className="text-sm text-text-primary font-medium">{t("App Version")}</Label>
+                  <span className="text-xs text-text-primary max-w-[60%] truncate">
+                    {appVersion}
+                  </span>
+                </div>
+                <CheckForUpdatesButton />
+              </>
+            )}
 
             {/* Supabase User ID */}
             {user?.id && (

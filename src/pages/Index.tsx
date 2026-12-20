@@ -17,6 +17,11 @@ import { compareNotes, isSortMode, planMove, positionForNewNote, withLatestPosit
 import { useGoogleDrive, isGoogleDriveAuthBusy, isGoogleDriveScopeBlocked } from "@/hooks/use-google-drive";
 import { useOneDrive } from "@/hooks/use-one-drive";
 import { useWebDav } from "@/hooks/use-webdav";
+import { useCfVault } from "@/hooks/use-cf-vault";
+import VaultBanner from "@/components/VaultBanner";
+import { useVaultAuth } from "@/context/vault-auth-provider";
+import { useVaultLocale } from "@/lib/vault-i18n";
+import { registerVaultWebMcpTools } from "@/lib/webmcp-vault";
 import { useDropbox } from "@/hooks/use-dropbox";
 import { Loader2 } from "lucide-react";
 import SidebarNav from "@/components/SidebarNav";
@@ -26,7 +31,8 @@ import WelcomeMessage from "@/components/WelcomeMessage";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn, safeRandomUUID } from "@/lib/utils";
-import { Menu, Lightbulb, Settings } from "lucide-react";
+import { Menu, Lightbulb, Settings, ShieldCheck } from "lucide-react";
+import { getRuntimeConfig } from "@/lib/runtime-config";
 import { useSearchParams } from "react-router-dom";
 import DesktopSidebar from "@/components/DesktopSidebar";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -201,26 +207,40 @@ const Index = () => {
       !Capacitor.isNativePlatform() && (
         // Hidden below lg (phones/tablets) to give the search bar the room.
         <div className="hidden lg:flex items-center">
-          <BulbIcon className="me-2 h-6 w-6 flex-shrink-0" />
-          <span className="text-header-foreground">Keep</span>
+          {authEnabled ? (
+            <>
+              <ShieldCheck className="me-2 h-6 w-6 flex-shrink-0 text-brand" aria-hidden="true" />
+              <span className="text-header-foreground">888keep</span>
+            </>
+          ) : (
+            <>
+              <BulbIcon className="me-2 h-6 w-6 flex-shrink-0" />
+              <span className="text-header-foreground">Keep</span>
+            </>
+          )}
         </div>
       )
     );
   };
 
   // Cloud Sync Hooks
+  const { authEnabled, isAuthenticated, activeSpace, isSwitchingSpace, switchSpace } = useVaultAuth();
+  const { locale, tVault } = useVaultLocale();
+  const aiEnabled = Boolean(getRuntimeConfig().aiEnabled);
+  const cfVault = useCfVault();
   const googleDrive = useGoogleDrive();
   const oneDrive = useOneDrive();
   const dropbox = useDropbox();
   const webDav = useWebDav();
 
   const activeService = useMemo(() => {
-    if (googleDrive.isConnected) return { ...googleDrive, name: "Google Drive" };
-    if (oneDrive.isConnected) return { ...oneDrive, name: "OneDrive" };
-    if (dropbox.isConnected) return { ...dropbox, name: "Dropbox" };
-    if (webDav.isConnected) return { ...webDav, name: "WebDAV" };
+    if (cfVault.isConnected) return { ...cfVault, id: "cfvault", name: "888keep Cloud" };
+    if (googleDrive.isConnected) return { ...googleDrive, id: "googledrive", name: "Google Drive" };
+    if (oneDrive.isConnected) return { ...oneDrive, id: "onedrive", name: "OneDrive" };
+    if (dropbox.isConnected) return { ...dropbox, id: "dropbox", name: "Dropbox" };
+    if (webDav.isConnected) return { ...webDav, id: "webdav", name: "WebDAV" };
     return null;
-  }, [googleDrive.isConnected, oneDrive.isConnected, dropbox.isConnected, webDav.isConnected, googleDrive, oneDrive, dropbox, webDav]);
+  }, [cfVault, googleDrive, oneDrive, dropbox, webDav]);
 
   // Pull to Refresh State
   const [pullStartPoint, setPullStartPoint] = useState(0);
@@ -281,7 +301,7 @@ const Index = () => {
       } else if (syncResult && syncResult.status === "conflict") {
         window.dispatchEvent(new CustomEvent("open-sync-conflict", {
           detail: {
-            service: activeService.name.toLowerCase().replace(" ", ""),
+            service: activeService.id,
             payload: syncResult.cloudPayload,
             reason: syncResult.reason
           }
@@ -305,6 +325,16 @@ const Index = () => {
       performAutoSync();
     }, 30000); // 30 seconds
   }, [activeService, performAutoSync]);
+
+  // Clear pending edit auto-sync timer on unmount (e.g. when switching space or signing out)
+  useEffect(() => {
+    return () => {
+      if (autoSyncTimerRef.current) {
+        clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleExportAllNotes = async () => {
     // Binned notes are excluded, matching handleBulkExport (whose selection can
@@ -530,7 +560,7 @@ const Index = () => {
           // Open Sync Dialog to handle conflict
           window.dispatchEvent(new CustomEvent("open-sync-conflict", {
             detail: {
-              service: activeService.name.toLowerCase().replace(" ", ""),
+              service: activeService.id,
               payload: syncResult.cloudPayload,
               reason: syncResult.reason
             }
@@ -1425,16 +1455,111 @@ const Index = () => {
     showSuccess(t("Exported notes"));
   };
 
-  // Handle Esc key to clear selection
+  // Handle Esc key to clear selection + global keyboard shortcuts (safe against inputs/IME/dialogs)
   useEffect(() => {
+    const hasOpenDialog = () =>
+      Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]'));
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isSelectionMode) {
+      if (e.isComposing) return;
+      if (e.key === "Escape" && isSelectionMode && !hasOpenDialog()) {
         handleClearSelection();
+        return;
+      }
+
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const inEditable =
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        Boolean(target?.isContentEditable);
+
+      if (mod && key === "k" && !hasOpenDialog()) {
+        e.preventDefault();
+        window.dispatchEvent(new Event("888keep-focus-search"));
+        return;
+      }
+      if (mod && key === "," && !hasOpenDialog()) {
+        e.preventDefault();
+        setIsSettingsOpen(true);
+        return;
+      }
+      if (mod && e.shiftKey && key === "s" && activeService) {
+        e.preventDefault();
+        void performAutoSync();
+        return;
+      }
+
+      // Single-key and Shift-letter shortcuts only outside inputs, selection mode, and dialogs
+      if (mod || inEditable || isEditorOpen || isSettingsOpen || isSelectionMode || hasOpenDialog()) {
+        return;
+      }
+
+      if (e.key === "?") {
+        e.preventDefault();
+        window.dispatchEvent(new Event("888keep-open-shortcuts"));
+        return;
+      }
+
+      if (e.altKey) return;
+
+      if (e.shiftKey && key === "s" && authEnabled && isAuthenticated) {
+        e.preventDefault();
+        void switchSpace(activeSpace === "family" ? "personal" : "family");
+        return;
+      }
+
+      if (e.shiftKey) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        window.dispatchEvent(new Event("888keep-focus-search"));
+      } else if (key === "c") {
+        e.preventDefault();
+        handleNewTextNote();
+      } else if (key === "l") {
+        e.preventDefault();
+        handleNewListNote();
+      } else if (key === "v") {
+        e.preventDefault();
+        setViewMode((prev) => (prev === "grid" ? "list" : "grid"));
+      } else if (key === "a" && authEnabled && isAuthenticated && aiEnabled) {
+        e.preventDefault();
+        window.dispatchEvent(new Event("888keep-open-ai"));
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isSelectionMode]);
+  }, [
+    isSelectionMode,
+    isEditorOpen,
+    isSettingsOpen,
+    authEnabled,
+    isAuthenticated,
+    aiEnabled,
+    activeService,
+    activeSpace,
+    switchSpace,
+    performAutoSync,
+  ]);
+
+  // Register native WebMCP in-browser tools when supported (Chrome M146+ / navigator.modelContext)
+  useEffect(() => {
+    if (!authEnabled || !isAuthenticated) return;
+    return registerVaultWebMcpTools({
+      space: activeSpace,
+      locale,
+      aiEnabled,
+      isSwitchingSpace,
+      onNotesChanged: async () => {
+        await refreshNotesFromDb();
+        await performAutoSync();
+      },
+    });
+  }, [authEnabled, isAuthenticated, activeSpace, locale, aiEnabled, isSwitchingSpace, refreshNotesFromDb, performAutoSync]);
 
   // Click outside listener
   const handleBackgroundClick = (e: React.MouseEvent) => {
@@ -1912,15 +2037,24 @@ const Index = () => {
       {isMobile ? (
         <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon">
+            <Button variant="ghost" size="icon" aria-label={tVault("topbar.openMenu")} title={tVault("topbar.openMenu")}>
               <Menu className="h-6 w-6 text-muted-foreground" />
             </Button>
           </SheetTrigger>
           <SheetContent side={readsRightToLeft() ? "right" : "left"} className="w-64 p-0 bg-sidebar dark:bg-sidebar text-sidebar-foreground border-sidebar-border pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] flex flex-col" aria-describedby={undefined}>
             <SheetTitle className="sr-only">{t("Navigation menu")}</SheetTitle>
             <div className="p-4 text-2xl font-bold text-sidebar-primary flex items-center shrink-0">
-              <Lightbulb className="me-2 h-6 w-6 text-highlight" fill="currentColor" />
-              <span className="text-header-foreground">Keep</span>
+              {authEnabled ? (
+                <>
+                  <ShieldCheck className="me-2 h-6 w-6 text-brand" aria-hidden="true" />
+                  <span className="text-header-foreground">888keep</span>
+                </>
+              ) : (
+                <>
+                  <Lightbulb className="me-2 h-6 w-6 text-highlight" fill="currentColor" />
+                  <span className="text-header-foreground">Keep</span>
+                </>
+              )}
             </div>
             <SidebarNav
               uniqueTags={uniqueTags}
@@ -1930,7 +2064,15 @@ const Index = () => {
           </SheetContent>
         </Sheet>
       ) : (
-        <Button variant="ghost" size="icon" className="me-2" onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="me-2"
+          aria-label={tVault("topbar.toggleSidebar")}
+          title={tVault("topbar.toggleSidebar")}
+          aria-expanded={!isSidebarCollapsed}
+          onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        >
           <Menu className="h-6 w-6 text-muted-foreground" />
         </Button>
       )}
@@ -1955,6 +2097,8 @@ const Index = () => {
         onViewModeChange={setViewMode}
         startAdornment={topBarStartAdornment}
       />
+
+      <VaultBanner />
 
       <div className="flex-1 flex overflow-hidden">
         <SelectionActionBar

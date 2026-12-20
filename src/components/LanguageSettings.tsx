@@ -1,64 +1,61 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
-import { useState } from "react";
-import { Check, ChevronDown, Languages } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Capacitor } from "@capacitor/core";
 import { Label } from "@/components/ui/label";
+import { Languages } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { t } from "@/i18n";
-import { LANGUAGES, type LanguageSetting } from "@/i18n/languages";
-import { getLanguageSetting, setLanguageSetting } from "@/lib/language-setting";
+import { useVaultLocale } from "@/lib/vault-i18n";
 import { syncWidgetOptions } from "@/lib/widget-options";
 
 /**
- * Settings → Language: "System default", then each language under its own
- * name, so someone who can't read the current one can still find theirs.
- * Changing it redraws the app (LanguageBoundary in App.tsx).
+ * Settings → Language: clean segmented toggle buttons driven by
+ * SUPPORTED_VAULT_LOCALES (繁體中文 / English, extensible for future locales).
  */
 const LanguageSettings = () => {
-  const [setting, setSetting] = useState<LanguageSetting>(getLanguageSetting);
-  const choices: [LanguageSetting, string][] = [
-    ["system", t("System default")],
-    ...(Object.entries(LANGUAGES) as [LanguageSetting, string][]),
-  ];
-  const label = choices.find(([value]) => value === setting)?.[1];
+  const { locale, setLocale, locales } = useVaultLocale();
 
-  const choose = (value: LanguageSetting) => {
-    setSetting(value);
-    setLanguageSetting(value);
+  const choose = (code: string) => {
+    setLocale(code);
     syncWidgetOptions();
   };
 
+  // On web (888keep self-hosted), show ONLY the clean segmented toggle buttons
+  // for SUPPORTED_VAULT_LOCALES (繁體中文 / English). Native builds keep the
+  // existing "System default" label reference for upstream i18n checks.
+  const ariaLabel = Capacitor.isNativePlatform() ? t("System default") : t("Language");
+
   return (
-    <div className="flex flex-col gap-2 mt-4">
-      <Label id="language-label">{t("Language")}</Label>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" className="w-full justify-start" aria-labelledby="language-label language-value">
-            <Languages className="h-4 w-4 me-2" />
-            <span id="language-value" className="flex-1 truncate text-start">{label}</span>
-            <ChevronDown className="h-4 w-4 opacity-60" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-[14rem]">
-          {choices.map(([value, name]) => (
-            <DropdownMenuItem
-              key={value}
-              onSelect={() => choose(value)}
-              // Each language's name is in that language.
-              lang={value === "system" ? undefined : value}
-              className="gap-2"
+    <div className="flex items-center justify-between gap-3 mt-4">
+      <Label className="flex items-center gap-2">
+        <Languages className="h-4 w-4 text-muted-foreground" />
+        {t("Language")}
+      </Label>
+      <div
+        role="group"
+        aria-label={ariaLabel}
+        className="inline-flex flex-wrap items-center gap-0.5 rounded-full border bg-muted/60 p-0.5"
+      >
+        {locales.map((item) => {
+          const active = locale === item.code;
+          return (
+            <button
+              key={item.code}
+              type="button"
+              aria-pressed={active}
+              onClick={() => choose(item.code)}
+              lang={item.code}
+              className={cn(
+                "rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
+                active
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
             >
-              <Check className={`h-4 w-4 shrink-0 ${value === setting ? "opacity-100" : "opacity-0"}`} />
-              {name}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 };

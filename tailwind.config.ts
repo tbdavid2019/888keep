@@ -27,6 +27,7 @@ export default {
       },
       fontFamily: {
         sans: ["var(--font-sans)"],
+        mono: ["var(--font-mono)"],
       },
       // M3 type scale. Prefer these roles (text-title-md, text-body-lg, ...)
       // over raw sizes; they are registered with tailwind-merge in lib/utils.ts.

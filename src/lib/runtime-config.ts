@@ -12,6 +12,12 @@ export interface RuntimeConfig {
     webdavUrl?: string;
     /** Pre-filled WebDAV folder. */
     webdavFolder?: string;
+    /** True when the Cloudflare Worker D1 authentication layer is enabled. */
+    authEnabled?: boolean;
+    /** True when the Cloudflare Worker R2 cloud vault sync is enabled. */
+    cloudVaultEnabled?: boolean;
+    /** True when Cloudflare Workers AI / LLM assistant endpoints are enabled. */
+    aiEnabled?: boolean;
 }
 
 declare global {
@@ -26,7 +32,13 @@ const asString = (value: unknown): string | undefined =>
 export const getRuntimeConfig = (): RuntimeConfig => {
     const raw = typeof window !== "undefined" ? window.__OPEN_KEEP_CONFIG__ : undefined;
     if (!raw || typeof raw !== "object") return {};
-    return { webdavUrl: asString(raw.webdavUrl), webdavFolder: asString(raw.webdavFolder) };
+    return {
+        webdavUrl: asString(raw.webdavUrl),
+        webdavFolder: asString(raw.webdavFolder),
+        authEnabled: raw.authEnabled === true,
+        cloudVaultEnabled: raw.cloudVaultEnabled === true,
+        aiEnabled: raw.aiEnabled === true,
+    };
 };
 
 /** The configured WebDAV address as a full URL, resolving a path against this site. */

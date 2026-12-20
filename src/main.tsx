@@ -4,10 +4,8 @@ import "./polyfills";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-// Google Sans Flex (weight axis), bundled from npm so it is never fetched from Google.
-import "@fontsource-variable/google-sans-flex";
-// Vazirmatn, for the Persian/Arabic letters Google Sans Flex lacks (see --font-sans).
-import "@fontsource-variable/vazirmatn";
+// JetBrains Mono (weight axis), bundled locally from npm for instant offline loading.
+import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 import { ThemeProvider } from "./context/theme-provider";
 import { SessionContextProvider } from "./context/session-provider";
@@ -182,7 +180,24 @@ const render = () => ReactDOM.createRoot(document.getElementById("root")!).rende
 
 void deviceLanguages()
   .then(setDeviceLanguages, () => setDeviceLanguages(navigator.languages ?? []))
-  .then(() => setLanguage(getLanguageSetting()))
+  .then(() => {
+    // Sync 888keep vault locale (defaulting to zh-TW on Chinese browsers) so main UI matches the login screen.
+    try {
+      const vaultLocale = localStorage.getItem("888keep-locale");
+      const rawLang = localStorage.getItem("language");
+      if (vaultLocale === "zh-TW" || rawLang === "zh-TW") {
+        setLanguage("zh-TW");
+        return;
+      }
+      if (!vaultLocale && !rawLang && (navigator.language || "").toLowerCase().startsWith("zh")) {
+        setLanguage("zh-TW");
+        return;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setLanguage(getLanguageSetting());
+  })
   .finally(() => {
     render();
     syncDesktopLanguage();

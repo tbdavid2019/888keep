@@ -1,0 +1,55 @@
+# Changelog
+
+本專案變更紀錄以**日期（YYYY-MM-DD）**為主軸記錄，不使用語意化版本號。
+
+---
+
+## 2026-12-20
+
+### 新增（Added）
+- **無密碼認證系統（Passkey 為主 + Email OTP 為輔）**：
+  - 採用 `@simplewebauthn/server` 與瀏覽器原生 WebAuthn API（搭配 `webauthn-polyfills` 與 WebAuthn Signal API 同步），支援 Conditional UI 自動填入、註冊、命名與刪除 Passkey。
+  - 6 位數 Email OTP 驗證登入（SHA-256 加鹽雜湊、10 分鐘有效、單次使用、錯誤次數與寄信冷卻限制），完全移除密碼登入。
+  - 三層寄信自動備援（透過 Cloudflare `cloudflare:sockets` STARTTLS SMTP + HTTPS API）：① **AWS SES SMTP（`ap-northeast-1`、`no-reply@aiurl.tw`）** → ② **AWS Mail Manager SMTP（`no-reply@vip.david888.com`）** → ③ **Resend API（`no-reply@vip.david888.com`）**。
+- **家庭成員邀請制（Invite-Only）**：
+  - 以 Cloudflare **D1**（`888keep-db`）管理帳號、Passkey、OTP、邀請碼與 Session。
+  - 透過 `ADMIN_EMAIL` 自動建立首位管理員，管理員可透過 Email 或複製邀請連結邀請家人、撤銷邀請、停用或啟用成員帳號。
+- **每人獨立筆記庫 + 家庭緊急共享空間（Cloudflare R2）**：
+  - 透過 **R2**（`888keep-vault`）提供雙空間自動同步：`personal`（`users/{userId}/...`，嚴格隔離）與 `family`（`shared/family/...`，受邀家人緊急時可直接查看）。
+  - 頂部工具列提供一鍵空間切換與狀態橫幅；切換空間或登出時自動同步並清空本機快取，避免共用裝置資料混雜。
+- **登入前與全站繁體中文多語系切換（可擴充架構）**：
+  - 登入頁、頂部工具列與帳號設定改採一鍵**切換按鈕（`繁體中文` / `English`）**，不再使用下拉選單，語系註冊表（`src/lib/vault-i18n.ts`）保留後續擴充介面。
+  - 補齊主介面完整繁體中文翻譯檔 `src/i18n/web-locales/zh-TW.json`（涵蓋全部 734 個 UI 字串），登入後與 `Settings → 語言` 皆完整支援繁體中文並即時同步切換。
+- **鍵盤快捷鍵系統（含 `?` 說明面板）**：
+  - 支援 `C` 新增文字筆記、`L` 新增清單、`/` 與 `⌘K`/`Ctrl+K` 搜尋、`⇧S`（`Shift+S`）切換個人/家庭共享（防誤觸）、`A` 開啟 AI 助手、`V` 切換檢視、`⌘⇧S` 立即同步、`⌘,` 設定、`?` 快捷鍵說明、`Esc` 清除/關閉（完整防輸入框、對話框與 IME 組字誤觸）。
+- **WebMCP 瀏覽器原生工具整合**：
+  - 嚴格 feature-detect `document.modelContext` / `navigator.modelContext`，自動註冊 `888keep_list_notes`、`888keep_search_notes`、`888keep_get_note`、`888keep_list_tags`、`888keep_create_note`、`888keep_ask_ai`。
+- **個人 LLM 授權（Bearer API Token + `/api/agent/v1/*` + `/SKILL.md` + `/llms.txt`）**：
+  - D1 新增 `api_tokens` 表（僅存 SHA-256 hash，原始 `888k_...` Token 只在建立時顯示一次），支援細緻限定 `read`/`write` 與 `personal`/`family` 空間並隨時撤銷。
+  - 提供 `public/llms.txt`、`public/llms-full.txt` 與 `public/SKILL.md`（強制 `text/markdown; charset=utf-8` 與 `Link: </llms.txt>; rel="llms-txt"` 探索標頭），並將其與 `/api/` 加入 PWA `navigateFallbackDenylist`。
+- **字體與介面精簡**：
+  - 全站字體切換為 **JetBrains Mono**（透過 `@fontsource-variable/jetbrains-mono` 本地打包，搭配繁體中文系統字型 fallback，離線可用）。
+  - 設定內語系切換移除無關語系下拉選單，僅保留 **`繁體中文` / `English`** 切換按鈕；並隱藏 888keep 自架版無關的上游 Open Keep 項目（MCP 桌面橋接、回饋、Reddit、Ko-fi 贊助、官方網站、隱私權/條款、版本號 6.5.0 與檢查更新按鈕）。
+- **空間切換 UX 改善**：
+  - 頂部空間切換由單一按鈕改為直覺的**雙分頁切換器（`個人` / `家庭`）**，並於工具列下方顯示目前所在空間狀態列（明確提示「僅自己可見」或「所有受邀家人皆可查看」與一鍵切換按鈕）。
+- **AI / LLM 輔助功能（多節點 Fallback + 動態取得 Models）**：
+  - 綁定 **Cloudflare Workers AI**（`env.AI`）並支援任意 **OpenAI 相容 API**，內建 4 層有序 Fallback 鏈（Primary → Fallback 1 → Fallback 2 → Fallback 3，管理員可於後台增刪、排序與測試）。
+  - 支援動態取得可用模型清單（`POST /api/ai/models`）。
+  - 筆記編輯器新增 **AI 標籤（Hashtag 自動產生）**，一鍵建議並套用標籤。
+  - 新增 **AI 筆記問答助手**，嚴格依據目前空間（個人或家庭共享）的筆記內容回答問題並引用筆記標題。
+- **自訂網域與部署指南**：
+  - 綁定 Cloudflare Custom Domain `keep.david888.com`。
+  - 新增 `AI_INSTALL_GUIDELINE.md`，提供未來 LLM / AI Agent 協助使用者安裝與設定本專案的標準作業流程。
+
+### 安全與穩定性強化（Hardening — Impeccable + EGM + Triple Code Review 多輪收斂）
+- **UI 對比與無障礙修復**：修正 `--brand` 與 `--secondary` 在亮／暗模式下的對比度（解決登入頁 Passkey 與驗證碼按鈕低對比問題），移除殘留 Emoji（改用 Lucide 圖示），補齊 `TopBar`／選單 `aria-label`、破壞性操作確認對話框（刪除 Passkey 含最後一組警示、撤銷邀請、停用成員、撤銷 API Token、清除 AI 對話），以及 `<title>888keep</title>` 與全站 `tVault` 雙語覆蓋。
+- **同步與跨分頁隔離加固**：修正 `clearLocalVaultCache()` 遺漏 `clearTombstones()`、`clearUnrestoredNotes()` 與同步標記；新增 `BroadcastChannel` + `localStorage` 雙軌事前 barrier（含 15s 輪詢／60s 逾時上限、拒絕未來時間戳、掛載即檢查與 `<Index>` 卸載保護），確保切換帳號、登出或切換空間時不會跨空間殘留資料；`putFile` / `deleteFile` 嚴格驗證 `userId` 與 `activeSpace`（不符即回傳 409）。
+- **Cloudflare R2 原子保護**：家庭空間加密金鑰檔（`encrypted_master_key*.json`）寫入與刪除及 `notes.json` 刪除皆嚴格限管理員；`DELETE` 強制要求 `If-Match`（缺漏回傳 `428`），並透過 R2 原生 `onlyIf` tombstone 替換（搭配 `If-None-Match: *` 原子覆蓋 tombstone）杜絕 TOCTOU 競態；加強 `notes.json` 與金鑰檔 JSON 結構驗證。
+- **認證、寄信與 AI / Agent API 加固**：
+  - OTP 請求改採原子 SQL 冷卻預留並於寄信失敗時回滾；先驗證資格再消費 OTP；統一 `/otp/request` 與 `/otp/verify` 之 403 錯誤訊息防止帳號列舉；寄信失敗改回通用訊息；停用成員時同步撤銷所有 `api_tokens` 並保護 `ADMIN_EMAIL`；原子限制 `authenticate`（500）與 `register`（200）WebAuthn challenge 數量；非 localhost 強制 `__Host-` + `Secure` Cookie；D1 補齊 `email_otps` 與 `invites` 到期索引。
+  - SMTP STARTTLS 逾時主動關閉 socket 與 reader 避免洩漏，並檢查 `EHLO` / `STARTTLS` / `AUTH LOGIN|PLAIN` 與 CR/LF；Resend API 加上逾時與標頭消毒。
+  - Agent API 補齊非 `OPTIONS` CORS 標頭、寫入格式升級至 `formatVersion: 3` 與 `tagChanges: []`、對齊 `note-limits.ts`（1,000 / 20,000）、強制整數 `expiresInDays`、保護 `JSON.parse`、區分 `color` 白名單、節流 `last_used_at` 更新；前端 `ApiTokensPanel` 新增有效期選單、錯誤重試與撤銷確認。
+  - AI Gateway 加入 `env.DB` 檢查、統一 `fetchProviderModels` 與逾時預算、`autoModelCache` TTL/容量上限、筆記置頂與更新時間排序、截斷提示與 `<notes_context>` Prompt Injection 邊界。
+  - 修正 `SyncDialog` 衝突路由（`cfvault` 不再誤導至 Google Drive）；`WebMCP` 改優先使用 `navigator.modelContext`、對齊欄位限制並僅於 `aiEnabled` 時註冊 `888keep_ask_ai`。
+- **SSRF 與 API Key 外洩防護**：`/api/ai/config` 與 `/api/ai/models` 嚴格限制僅管理員可用，實作可信 HTTPS Host 白名單（`KNOWN_LLM_HOSTS` + 環境變數 `ALLOWED_LLM_HOSTS`，僅允許 port 443）、禁止 `redirect` 導向、串流限制 Request Body 實際位元組上限（128 KiB），並脫敏上游錯誤訊息。
+- **文件一致性校對**：重整 `CLOUDFLARE.md`、`AI_INSTALL_GUIDELINE.md`、`public/llms.txt`、`public/llms-full.txt` 與 `public/SKILL.md`（修正矛盾說明、25 MiB 上限、URL 編碼範例、完整 API/WebMCP 規格與多語系擴充步驟）。

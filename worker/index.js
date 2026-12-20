@@ -1,55 +1,38 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 //
-// 888keep on Cloudflare Workers: the self-hosted Open Keep web app without
-// the nginx container. Three jobs, mirroring docker/default.conf and
-// docker/40-open-keep-config.sh (see SELF_HOSTING.md and CLOUDFLARE.md):
-//
-//   1. Serve the built app (dist/) from Workers Static Assets, with the
-//      same cache and security headers nginx set.
-//   2. Answer /config.js from environment variables, the way the container
-//      rewrote it at start. Read by src/lib/runtime-config.ts.
-//   3. Forward /webdav/* to OPENKEEP_WEBDAV_UPSTREAM (e.g. a Nextcloud), so
-//      the browser sees one site and the WebDAV server needs no CORS setup.
-//
-// The Worker runs first for every request (run_worker_first in
-// wrangler.jsonc) so /config.js and /webdav/* are never swallowed by the
-// static assets or the SPA fallback. Everything else is handed to the
-// ASSETS binding, whose single-page-application fallback serves index.html
-// for paths that are not files.
+// 888keep on Cloudflare Workers:
+//   1. Serve the built app (dist/) from Workers Static Assets with cache & security headers.
+//   2. Answer /config.js from environment variables (including authEnabled flag).
+//   3. Handle /api/auth/* & /api/admin/* (Passkey + Email OTP + Family Invites via D1).
+//   4. Handle /api/vault/* (Per-user personal + Family shared R2 sync).
+//   5. Forward /webdav/* to OPENKEEP_WEBDAV_UPSTREAM (gated by session when auth is enabled).
 
-const SECURITY_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "X-Frame-Options": "DENY",
-};
-
-const setSecurityHeaders = (headers) => {
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
-        headers.set(name, value);
-    }
-};
+import { getAuthenticatedUser, handleAuthAndAdmin } from "./auth.js";
+import { ALLOWED_KEY_SLOTS, handleAiApi } from "./ai.js";
+import { handleAgentApi, handleTokenManagement } from "./agent.js";
+import { isLocalHost, setSecurityHeaders, textResponse } from "./crypto-utils.js";
+import { handleVaultApi } from "./vault.js";
 
 const trimmed = (value) =>
     typeof value === "string" && value.trim() ? value.trim() : undefined;
 
 /**
- * /config.js, generated from the environment like the Docker entrypoint
- * script did. Only pre-fill suggestions for the connect form, never
- * anything secret: this file is public.
+ * /config.js, generated from the environment. Never contains secrets.
  */
 const configJs = (env) => {
     const config = {};
     const webdavUrl =
         trimmed(env.OPENKEEP_WEBDAV_URL) ??
-        // Forwarding is on: point the connect form at the forwarded path
-        // unless told otherwise (same default as the container).
         (trimmed(env.OPENKEEP_WEBDAV_UPSTREAM) ? "/webdav/" : undefined);
     const webdavFolder = trimmed(env.OPENKEEP_WEBDAV_FOLDER);
     if (webdavUrl) config.webdavUrl = webdavUrl;
     if (webdavFolder) config.webdavFolder = webdavFolder;
+    if (env.DB) config.authEnabled = true;
+    if (env.VAULT) config.cloudVaultEnabled = true;
+    if (env.DB && (env.AI || ALLOWED_KEY_SLOTS.some((slot) => Boolean(env[slot])))) {
+        config.aiEnabled = true;
+    }
 
-    // JSON.stringify is the escaping; also neutralise "<" so a value can
-    // never break out if this is ever inlined into a page.
     const json = JSON.stringify(config).replace(/</g, "\\u003c");
     const headers = new Headers({
         "Content-Type": "text/javascript; charset=utf-8",
@@ -62,20 +45,6 @@ const configJs = (env) => {
     );
 };
 
-const isLocalHost = (hostname) =>
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname === "[::1]" ||
-    hostname === "::1";
-
-/**
- * The configured WebDAV upstream as a URL, or null when forwarding is off
- * or the value is not usable. The upstream comes only from the environment,
- * never from the request, so this cannot be turned into an open proxy.
- * HTTPS is required (the app sends the user's WebDAV password through
- * here); plain HTTP is allowed only to localhost, for local testing with
- * scripts/webdav-dev-server.mjs.
- */
 const webdavUpstream = (env) => {
     const raw = trimmed(env.OPENKEEP_WEBDAV_UPSTREAM);
     if (!raw) return null;
@@ -89,18 +58,12 @@ const webdavUpstream = (env) => {
     if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalHost(url.hostname))) {
         return null;
     }
-    // Just the server's address, optionally with a path (Nextcloud under
-    // /nextcloud). Query and fragment have no meaning here.
     url.search = "";
     url.hash = "";
     url.pathname = url.pathname.replace(/\/+$/, "");
     return url;
 };
 
-// Request headers worth passing to the WebDAV server. Authorization is the
-// user's WebDAV login, passed straight through and never stored. Cookie is
-// deliberately absent: a session cookie would make Nextcloud demand a CSRF
-// token (same reason the nginx config cleared it).
 const FORWARDED_REQUEST_HEADERS = [
     "authorization",
     "content-type",
@@ -113,24 +76,23 @@ const FORWARDED_REQUEST_HEADERS = [
     "depth",
 ];
 
-/**
- * Forward /webdav/* to the upstream. The body is streamed, not buffered.
- * Redirects are followed here (at most 5) so the browser never has to
- * re-send the Authorization header itself; if a redirect leaves the
- * upstream origin, Authorization is dropped rather than leaked.
- */
 const proxyWebDav = async (request, env, url) => {
+    if (env.DB) {
+        const user = await getAuthenticatedUser(request, env, url);
+        if (!user) {
+            return textResponse("Authentication required.\n", 401);
+        }
+    }
+
     const upstream = webdavUpstream(env);
     if (!upstream) {
-        const headers = new Headers({ "Content-Type": "text/plain; charset=utf-8" });
-        setSecurityHeaders(headers);
-        return new Response(
+        return textResponse(
             "WebDAV forwarding is not configured on this site (OPENKEEP_WEBDAV_UPSTREAM is not set).\n",
-            { status: 404, headers },
+            404,
         );
     }
 
-    const suffix = url.pathname.slice("/webdav".length); // "" or "/..."
+    const suffix = url.pathname.slice("/webdav".length);
     let target = new URL(upstream.origin + upstream.pathname + suffix + url.search);
 
     const headers = new Headers();
@@ -138,8 +100,6 @@ const proxyWebDav = async (request, env, url) => {
         const value = request.headers.get(name);
         if (value) headers.set(name, value);
     }
-    // MOVE/COPY name their target in a Destination header pointing back at
-    // this site's /webdav/ path; rewrite it to the upstream equivalent.
     const destination = request.headers.get("destination");
     if (destination) {
         try {
@@ -154,15 +114,11 @@ const proxyWebDav = async (request, env, url) => {
                 );
             }
         } catch {
-            // Not a URL: leave it out rather than forwarding something odd.
+            // Ignore malformed destination header
         }
     }
 
     let method = request.method;
-    // A request body stream can be sent once. Redirects that keep the
-    // method (307/308) after a body was sent cannot be replayed, so those
-    // are handed back to the browser with the Location rewritten to this
-    // site when it stays on the upstream.
     let bodySent = false;
 
     for (let hop = 0; hop <= 5; hop++) {
@@ -170,7 +126,6 @@ const proxyWebDav = async (request, env, url) => {
         const init = { method, headers, redirect: "manual" };
         if (hasBody && !bodySent) {
             init.body = request.body;
-            // Required by some runtimes when the body is a stream.
             init.duplex = "half";
             bodySent = true;
         }
@@ -178,23 +133,14 @@ const proxyWebDav = async (request, env, url) => {
         try {
             response = await fetch(target, init);
         } catch {
-            const errorHeaders = new Headers({ "Content-Type": "text/plain; charset=utf-8" });
-            setSecurityHeaders(errorHeaders);
-            return new Response("Could not reach the WebDAV server.\n", {
-                status: 502,
-                headers: errorHeaders,
-            });
+            return textResponse("Could not reach the WebDAV server.\n", 502);
         }
 
         const location = response.headers.get("location");
         const isRedirect = [301, 302, 303, 307, 308].includes(response.status) && location;
         if (!isRedirect || hop === 5) {
             const responseHeaders = new Headers(response.headers);
-            // Basic auth only, as in the nginx config: never let the
-            // WebDAV server set cookies on this site.
             responseHeaders.delete("set-cookie");
-            // fetch() may have decompressed the body; the original
-            // encoding/length headers would then be wrong.
             responseHeaders.delete("content-encoding");
             responseHeaders.delete("content-length");
             setSecurityHeaders(responseHeaders);
@@ -208,10 +154,6 @@ const proxyWebDav = async (request, env, url) => {
         const next = new URL(location, target);
         const keepsMethod = response.status === 307 || response.status === 308;
         if (keepsMethod && bodySent && method !== "GET" && method !== "HEAD") {
-            // Cannot replay the body stream. Send the browser to the
-            // equivalent /webdav/ address when the redirect stays on the
-            // upstream, so it re-sends the request (and its Authorization
-            // header) to this site instead.
             const responseHeaders = new Headers(response.headers);
             responseHeaders.delete("set-cookie");
             if (
@@ -236,16 +178,9 @@ const proxyWebDav = async (request, env, url) => {
         }
 
         if (next.origin !== target.origin) {
-            // Leaving the upstream: the user's WebDAV password does not
-            // follow, and only HTTPS (or local HTTP) is followed at all.
             headers.delete("authorization");
             if (next.protocol !== "https:" && !(next.protocol === "http:" && isLocalHost(next.hostname))) {
-                const errorHeaders = new Headers({ "Content-Type": "text/plain; charset=utf-8" });
-                setSecurityHeaders(errorHeaders);
-                return new Response("The WebDAV server redirected to an insecure address.\n", {
-                    status: 502,
-                    headers: errorHeaders,
-                });
+                return textResponse("The WebDAV server redirected to an insecure address.\n", 502);
             }
         }
         if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === "POST")) {
@@ -256,12 +191,6 @@ const proxyWebDav = async (request, env, url) => {
     }
 };
 
-/**
- * Everything else: the built app from Static Assets, with nginx's cache
- * rules. Hashed files under /assets/ can be cached for good; index.html,
- * the service worker and the manifest must never be cached, or updates
- * would not reach installed copies.
- */
 const serveAssets = async (request, env, url) => {
     const response = await env.ASSETS.fetch(request);
     const headers = new Headers(response.headers);
@@ -269,9 +198,6 @@ const serveAssets = async (request, env, url) => {
 
     if (url.pathname.startsWith("/assets/")) {
         if ((headers.get("content-type") || "").includes("text/html")) {
-            // The SPA fallback answered for a missing hashed file; nginx
-            // returned 404 here, and a stale index.html asking for an old
-            // chunk should fail loudly, not receive HTML as JavaScript.
             headers.set("Content-Type", "text/plain; charset=utf-8");
             headers.set("Cache-Control", "no-store");
             return new Response("Not found.\n", { status: 404, headers });
@@ -281,6 +207,15 @@ const serveAssets = async (request, env, url) => {
         headers.set("Cache-Control", "no-store");
         if (url.pathname === "/manifest.webmanifest") {
             headers.set("Content-Type", "application/manifest+json");
+        } else if (
+            url.pathname === "/llms.txt" ||
+            url.pathname === "/llms-full.txt" ||
+            url.pathname === "/SKILL.md" ||
+            url.pathname === "/CHANGELOG.md"
+        ) {
+            headers.set("Content-Type", "text/markdown; charset=utf-8");
+        } else if ((headers.get("content-type") || "").includes("text/html")) {
+            headers.set("Link", '</llms.txt>; rel="llms-txt"; type="text/markdown"');
         }
     }
 
@@ -292,10 +227,25 @@ const serveAssets = async (request, env, url) => {
 };
 
 export default {
-    async fetch(request, env) {
+    async fetch(request, env, ctx) {
         const url = new URL(request.url);
         if (url.pathname === "/config.js") {
             return configJs(env);
+        }
+        if (url.pathname === "/api/auth/tokens" || url.pathname.startsWith("/api/auth/tokens/")) {
+            return handleTokenManagement(request, env, url);
+        }
+        if (url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/admin/")) {
+            return handleAuthAndAdmin(request, env, url);
+        }
+        if (url.pathname.startsWith("/api/agent/v1/")) {
+            return handleAgentApi(request, env, url, ctx);
+        }
+        if (url.pathname.startsWith("/api/vault/")) {
+            return handleVaultApi(request, env, url);
+        }
+        if (url.pathname.startsWith("/api/ai/")) {
+            return handleAiApi(request, env, url);
         }
         if (url.pathname === "/webdav" || url.pathname.startsWith("/webdav/")) {
             return proxyWebDav(request, env, url);

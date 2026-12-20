@@ -125,8 +125,8 @@ export default defineConfig(({ mode }) => {
           globIgnores: ["config.js", "**/*.map"],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           navigateFallback: "index.html",
-          // The self-hosted image forwards /webdav/ to the WebDAV server.
-          navigateFallbackDenylist: [/^\/webdav\//],
+          // The self-hosted Worker serves /webdav/, /api/*, and agent discovery docs.
+          navigateFallbackDenylist: [/^\/webdav\//, /^\/api\//, /^\/llms(-full)?\.txt$/, /^\/SKILL\.md$/],
           cleanupOutdatedCaches: true,
           // No .map files in dist/: it is copied into the phone and desktop apps.
           sourcemap: false,

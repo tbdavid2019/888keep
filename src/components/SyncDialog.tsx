@@ -16,6 +16,7 @@ import { useGoogleDrive } from "@/hooks/use-google-drive";
 import { useOneDrive } from "@/hooks/use-one-drive";
 import { useDropbox } from "@/hooks/use-dropbox";
 import { useWebDav, type WebDavConnectInput } from "@/hooks/use-webdav";
+import { useCfVault } from "@/hooks/use-cf-vault";
 import WebDavConnectForm from "@/components/WebDavConnectForm";
 import { FULL_BUILD_PLAY_URL, FULL_BUILD_GITHUB_URL, areOAuthSyncProvidersAvailable, isSelfHosted } from "@/lib/build-flavor";
 
@@ -36,11 +37,24 @@ interface SyncDialogProps {
   onClose: () => void;
 }
 
-type SyncService =
+type CfVaultSyncAdapter = {
+  name: string;
+  isConnected: boolean;
+  isSyncing: boolean;
+  lastSynced: string | null;
+  userEmail: string | null;
+  sync: ReturnType<typeof useCfVault>["sync"];
+  disconnect?: () => void;
+  isBuiltInVault: true;
+};
+
+type SyncService = (
   | ReturnType<typeof useGoogleDrive>
   | ReturnType<typeof useOneDrive>
   | ReturnType<typeof useDropbox>
-  | ReturnType<typeof useWebDav>;
+  | ReturnType<typeof useWebDav>
+  | CfVaultSyncAdapter
+) & { name: string };
 
 /**
  * When the last sync happened, in the app's language. Stored as an ISO time;
@@ -61,7 +75,21 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
   const oneDrive = useOneDrive();
   const dropbox = useDropbox();
   const webDav = useWebDav();
+  const cfVault = useCfVault();
   const [showWebDavForm, setShowWebDavForm] = useState(false);
+
+  const cfVaultAdapter = useMemo<CfVaultSyncAdapter>(
+    () => ({
+      name: cfVault.activeSpace === "family" ? "888keep Family" : "888keep Cloud",
+      isConnected: cfVault.isConnected,
+      isSyncing: cfVault.isSyncing,
+      lastSynced: cfVault.lastSynced,
+      userEmail: cfVault.userName,
+      sync: cfVault.sync,
+      isBuiltInVault: true,
+    }),
+    [cfVault],
+  );
 
   const [conflictData, setConflictData] = useState<{ activeService: SyncService, cloudPayload: string, reason?: SyncConflictReason } | null>(null);
   const [providedPin, setProvidedPin] = useState("");
@@ -94,8 +122,9 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
   React.useEffect(() => {
     const handleGlobalConflict = ((e: CustomEvent) => {
       const { service, payload, reason } = e.detail;
-      let activeSvc;
-      if (service === 'onedrive') activeSvc = { ...oneDrive, name: "OneDrive" };
+      let activeSvc: SyncService;
+      if (service === "cfvault") activeSvc = cfVaultAdapter;
+      else if (service === 'onedrive') activeSvc = { ...oneDrive, name: "OneDrive" };
       else if (service === 'dropbox') activeSvc = { ...dropbox, name: "Dropbox" };
       else if (service === 'webdav') activeSvc = { ...webDav, name: "WebDAV" };
       else activeSvc = { ...googleDrive, name: "Google Drive" };
@@ -105,7 +134,7 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
 
     window.addEventListener('open-sync-conflict', handleGlobalConflict);
     return () => window.removeEventListener('open-sync-conflict', handleGlobalConflict);
-  }, [oneDrive, dropbox, googleDrive, webDav]);
+  }, [cfVaultAdapter, oneDrive, dropbox, googleDrive, webDav]);
   useBackToClose("sync", isOpen, onClose, () => {
       // Back from the conflict view returns to the main sync view.
       if (!conflictData) return false;
@@ -114,26 +143,27 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
   });
 
   // Determine which service is active
-  const activeService = useMemo(() => {
+  const activeService = useMemo<SyncService | null>(() => {
+    if (cfVault.isConnected) return cfVaultAdapter;
     if (googleDrive.isConnected) return { ...googleDrive, name: "Google Drive" };
     if (oneDrive.isConnected) return { ...oneDrive, name: "OneDrive" };
     if (dropbox.isConnected) return { ...dropbox, name: "Dropbox" };
     if (webDav.isConnected) return { ...webDav, name: "WebDAV" };
     return null;
-  }, [googleDrive.isConnected, oneDrive.isConnected, dropbox.isConnected, webDav.isConnected, googleDrive, oneDrive, dropbox, webDav]);
+  }, [cfVault.isConnected, cfVaultAdapter, googleDrive, oneDrive, dropbox, webDav]);
 
   // Never synced with this provider on this device (no last-synced time yet).
   const isFirstConnect = !activeService?.lastSynced;
   const encryptionOff = encryptionOffWording(activeService?.name ?? "", isFirstConnect);
 
-  const isAnySyncing = googleDrive.isSyncing || oneDrive.isSyncing || dropbox.isSyncing || webDav.isSyncing;
+  const isAnySyncing = cfVault.isSyncing || googleDrive.isSyncing || oneDrive.isSyncing || dropbox.isSyncing || webDav.isSyncing;
 
   const connectWebDav = async (input: WebDavConnectInput) => {
     const result = await webDav.connect(input);
     if (result.status === "error") return;
     setShowWebDavForm(false);
     if (result.status === "conflict") {
-      setConflictData({ activeService: webDav, cloudPayload: result.cloudPayload, reason: result.reason });
+      setConflictData({ activeService: { ...webDav, name: "WebDAV" }, cloudPayload: result.cloudPayload, reason: result.reason });
     }
   };
 
@@ -204,6 +234,10 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
   // deletes the copy in this provider, then syncs this device's notes as a new one.
   const startOver = async () => {
     if (!conflictData || !activeService) return;
+    if ("isBuiltInVault" in activeService) {
+      showError(t("Couldn't delete the notes in {{provider}}. Please try again.", { provider: activeService.name }));
+      return;
+    }
     try {
       await deleteProviderData(activeService.name as CloudProviderName);
     } catch (e) {
@@ -271,7 +305,7 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
                       showSuccess(t("Initiating Google Login..."));
                       const result = await googleDrive.login();
                       if (result && result.status === "conflict" && 'cloudPayload' in result) {
-                        setConflictData({ activeService: googleDrive, cloudPayload: result.cloudPayload, reason: result.reason });
+                        setConflictData({ activeService: { ...googleDrive, name: "Google Drive" }, cloudPayload: result.cloudPayload, reason: result.reason });
                       }
                     }}
                     className="w-full justify-start whitespace-normal h-auto min-h-10 py-2 text-start"
@@ -525,14 +559,16 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
                     ) : null}
                     {activeService.isSyncing ? t("Syncing...") : justSynced ? t("Synced") : t("Sync Now")}
                   </Button>
-                  <Button
-                    variant="outline"
-                    className="bg-secondary"
-                    onClick={activeService.disconnect}
-                    disabled={isAnySyncing}
-                  >
-                    {t("Disconnect")}
-                  </Button>
+                  {"isBuiltInVault" in activeService ? null : (
+                    <Button
+                      variant="outline"
+                      className="bg-secondary"
+                      onClick={activeService.disconnect}
+                      disabled={isAnySyncing}
+                    >
+                      {t("Disconnect")}
+                    </Button>
+                  )}
                 </div>
               </div>
             )}
