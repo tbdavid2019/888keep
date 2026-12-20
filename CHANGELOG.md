@@ -42,6 +42,8 @@
   - 新增 `AI_INSTALL_GUIDELINE.md`，提供未來 LLM / AI Agent 協助使用者安裝與設定本專案的標準作業流程。
 
 ### 安全與穩定性強化（Hardening — Impeccable + EGM + Triple Code Review 多輪收斂）
+- **空間說明列改為左下角低調提示按鈕（釋放主畫面空間）**：
+  - 移除常駐於頂部工具列下方的整條空間說明橫幅，比照 Google Keep 維持清爽頂部；改於左下角放置低調圖示按鈕（個人空間為 `Info` 圓鈕、家庭共享為琥珀色 `AlertCircle` 警示膠囊），點擊即可展開 `Popover` 查看空間說明與一鍵切換。
 - **左邊欄與全站中文字體／字級統一（Google Keep 清爽風格 + 12pt 最小下限）**：
   - 調整 `tailwind.config.ts` 與 `src/globals.css`：全站可讀文字最小下限統一強制為 **`12pt`（`16px`）**，消除 `11px` / `12px` / `14px` / `16px` / `18px` 混用；開啟抗鋸齒與 `text-rendering: optimizeLegibility`，搭配 `letter-spacing: 0.01em`、`line-height: 1.6` 與繁中系統字型順序，解決中文字糊在一起的問題。
   - 重整 `SidebarNav.tsx` 與 `DesktopSidebar.tsx`：比照 Google Keep 採用無縫同底色左欄、齊左圓角膠囊（`rounded-e-full`）、統一 `16px` / `h-12` / `20px` 圖示，移除突兀的 `⋮⋮` 拖曳把手與「尚無標籤。」佔位文字；清除 `TopBar`、`VaultBanner`、`AccountDialog`、`ApiTokensPanel`、`AiSettingsPanel`、`ShortcutsDialog`、`LlmAssistantDialog` 內所有 `text-[11px]`。
