@@ -342,7 +342,8 @@ const DrawingSession: React.FC<DrawingSessionProps> = ({
   return (
     <>
       <DialogContent
-        className="max-w-5xl w-[96vw] max-h-[94vh] p-0 gap-0 overflow-hidden flex flex-col bg-surface-container-high"
+        overlayClassName="z-[60]"
+        className="z-[60] max-w-5xl w-[96vw] max-h-[94vh] p-0 gap-0 overflow-hidden flex flex-col bg-surface-container-high"
         onEscapeKeyDown={(e) => {
           if (hasStrokes || isSaving) {
             e.preventDefault();

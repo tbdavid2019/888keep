@@ -52,8 +52,11 @@ const NoteLabels: React.FC<NoteLabelsProps> = ({
     const showCreateOption = searchQuery.trim() && !availableTags.some(tag => tag.toLowerCase() === searchQuery.trim().toLowerCase());
 
     return (
-        <Dialog open={isOpen} onOpenChange={onClose}>
-            <DialogContent className="w-[calc(100%-2rem)] sm:max-w-[340px] max-h-[75vh] p-0 gap-0 flex flex-col overflow-hidden rounded-dialog text-text-primary dark:text-text-primary">
+        <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+            <DialogContent
+                overlayClassName="z-[60]"
+                className="z-[60] w-[calc(100%-2rem)] sm:max-w-[340px] max-h-[75vh] p-0 gap-0 flex flex-col overflow-hidden rounded-dialog text-text-primary dark:text-text-primary"
+            >
                 <DialogTitle className="sr-only">{t("Label note")}</DialogTitle>
 
                 {/* Header: back arrow + inline label input, Keep-style */}
