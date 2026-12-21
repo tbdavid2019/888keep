@@ -24,7 +24,7 @@
 ### 優化與修復（Changed & Performance）
 - **標題與內文視覺區隔及關閉轉場防閃爍優化**：
   - `NoteEditor`、`InlineNoteCreator` 與 `NoteCard`（有標題時）標題列下方加入淡雅分隔線（`border-foreground/[0.06..0.08]`）與微調間距，在亮色、暗色與所有筆記底色下皆能清楚區分標題與內文。
-  - 修復 `container-transform.ts`、`NoteEditor.tsx` 與 `globals.css` 關閉記事本時的疊層透明度交叉閃爍與 Tailwind 動畫位移衝突：改由實體幽靈層（`z-51`, `opacity: 1`）位於編輯器（`z-[52]`）正後方承接淡出與縮小縮放，消除背景遮罩透出閃暗現象。
+  - 修復 `container-transform.ts`、`NoteEditor.tsx`、`globals.css` 與 `Index.tsx` 關閉記事本時的疊層交叉閃爍與 **雙重閃爍（Double-Close Bounce）** 問題：修正 `handleEditorClose()` 清除網址參數時因 React Router transition 延遲導致 `routeNoteId` 短暫把對話框重開再關閉（`closed → open → closed`）的競態，並以實體幽靈層（`z-51`, `opacity: 1`）承接關閉縮小動畫，確保全程單次平滑收合。
 - **本機快取優先 + 5 分鐘自動批次雲端同步（含關閉攔截寫入）與 R2 ETag/304 快取**：
   - `Index.tsx` 將背景自動同步改為 **5 分鐘（`AUTO_SYNC_BATCH_MS = 300_000`）批次合併視窗**：所有讀寫先在本機 `localStorage` 與記憶體快取完成，無異動時 0 次 Cloudflare 請求；有異動則於 5 分鐘後統一合併同步一次，關閉單篇筆記不再立即打 Cloudflare。
   - 若使用者有未同步異動卻準備關閉／重整網頁，`beforeunload` 會彈出離開確認攔截並同步強制觸發寫入，搭配 `visibilitychange`（切背景）與 `pagehide` 自動補送；主動點擊同步、`⌘⇧S`、切換空間或登出亦會立即同步。

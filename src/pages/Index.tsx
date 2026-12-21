@@ -135,6 +135,15 @@ const Index = () => {
   const routeNoteId = routeParams.noteId || searchParams.get("note");
   const urlOpenedNoteIdRef = useRef<string | null>(null);
   const prevRouteNoteIdRef = useRef<string | null>(null);
+  const closingNoteUrlRef = useRef<string | null>(null);
+  const isEditorOpenRef = useRef(isEditorOpen);
+  const editingNoteIdRef = useRef<string | undefined>(editingNote?.id);
+  const routeNoteIdRef = useRef<string | null>(routeNoteId);
+  useLayoutEffect(() => {
+    isEditorOpenRef.current = isEditorOpen;
+    editingNoteIdRef.current = editingNote?.id;
+    routeNoteIdRef.current = routeNoteId;
+  }, [isEditorOpen, editingNote?.id, routeNoteId]);
   const [selectedTag, setSelectedTag] = useState<string | null>(searchParams.get("tag"));
   const isMobile = useIsMobile();
   // Keeps a draft in progress on screen if the window shrinks to mobile width.
@@ -608,6 +617,9 @@ const Index = () => {
     prevRouteNoteIdRef.current = routeNoteId;
 
     if (routeNoteId) {
+      // Ignore the stale routeNoteId while a close-initiated syncUrlToNote(null)
+      // transition is still flushing, so closing never bounces the dialog back open.
+      if (closingNoteUrlRef.current === routeNoteId) return;
       if (isEditorOpen && editingNote?.id === routeNoteId) return;
       const targetNote = notes.find((n) => n.id === routeNoteId);
       if (targetNote) {
@@ -624,6 +636,8 @@ const Index = () => {
       return;
     }
 
+    closingNoteUrlRef.current = null;
+
     if (prevRouteNoteId && isEditorOpen && urlOpenedNoteIdRef.current) {
       if (noteEditorCloseRef.current) {
         const closed = noteEditorCloseRef.current();
@@ -635,6 +649,7 @@ const Index = () => {
         }
         urlOpenedNoteIdRef.current = null;
       } else {
+        isEditorOpenRef.current = false;
         urlOpenedNoteIdRef.current = null;
         if (editorMorph) containerTransform.beginClose();
         setIsEditorOpen(false);
@@ -654,6 +669,8 @@ const Index = () => {
   // (or on manual Sync / space switch / tab hide / beforeunload flush) so opening
   // & closing notes doesn't fire a Cloudflare R2/D1 round-trip per note.
   const handleEditorClose = async () => {
+    isEditorOpenRef.current = false;
+    closingNoteUrlRef.current = routeNoteId;
     urlOpenedNoteIdRef.current = null;
     syncUrlToNote(null, true);
     if (editorMorph) containerTransform.beginClose();
@@ -967,7 +984,13 @@ const Index = () => {
     // callers (e.g. the MCP bridge) can report that back instead of it
     // being silently invisible outside the Settings-import toast path.
     const trimmed = await saveNote(noteToSave, opts);
-    if (isEditorOpen && editingNote?.id === noteToSave.id && !routeNoteId) {
+    if (
+      isEditorOpenRef.current &&
+      !urlOpenedNoteIdRef.current &&
+      editingNoteIdRef.current === noteToSave.id &&
+      !routeNoteIdRef.current &&
+      !prevRouteNoteIdRef.current
+    ) {
       urlOpenedNoteIdRef.current = noteToSave.id;
       syncUrlToNote(noteToSave.id, true);
     }
@@ -977,6 +1000,7 @@ const Index = () => {
   const handleEditNote = (note: Note) => {
     // Enter also drops a note being moved with the keyboard; that isn't an open.
     if (reorder.isDraggingRef.current) return;
+    closingNoteUrlRef.current = null;
     urlOpenedNoteIdRef.current = note.id;
     syncUrlToNote(note.id, false);
     setEditorMorph(containerTransform.beginOpen(note.id));
