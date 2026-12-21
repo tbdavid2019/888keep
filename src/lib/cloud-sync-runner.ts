@@ -28,7 +28,13 @@ import {
     setCloudKeyPushPending,
     setSessionPin,
 } from "@/lib/pin";
-import { getSyncSessionEpoch, setCloudSyncState, CloudSyncProvider } from "@/lib/cloud-sync-state";
+import {
+    clearLocalVaultDirtyIfClean,
+    getLocalDirtyToken,
+    getSyncSessionEpoch,
+    setCloudSyncState,
+    CloudSyncProvider,
+} from "@/lib/cloud-sync-state";
 
 const activeRunsByProvider = new Map<CloudSyncProvider, number>();
 const activeSyncPromises = new Set<Promise<SyncResult>>();
@@ -216,7 +222,7 @@ const restoreLocalNotes = async (notes: Note[], logTag: string, expectedEpoch?: 
             return !(existing && existing.updatedAt >= note.updatedAt);
         });
         if (toRestore.length > 0) {
-            await saveNotesBatch(toRestore, { skipLimits: true, expectedEpoch });
+            await saveNotesBatch(toRestore, { skipLimits: true, expectedEpoch, fromCloudSync: true });
         }
         if (expectedEpoch !== undefined && expectedEpoch !== getSyncSessionEpoch()) return false;
         console.log(`${logTag} Restored ${notes.length} local notes after a failed sync`);
@@ -369,6 +375,7 @@ const runCloudSyncInternal = async (
 ): Promise<SyncResult> => {
     const logTag = `[${adapter.label} Sync]`;
     const sessionEpoch = getSyncSessionEpoch();
+    const syncStartDirtyToken = getLocalDirtyToken();
     const isSessionStale = (): boolean => getSyncSessionEpoch() !== sessionEpoch;
     const staleAbortResult = (): SyncResult => {
         console.log(`${logTag} Aborted sync: vault session changed while sync was in-flight`);
@@ -662,7 +669,7 @@ const runCloudSyncInternal = async (
                 restoreOnFailure = null;
                 return staleAbortResult();
             }
-            await saveNotesBatch(notesToWrite, { skipLimits: true, expectedEpoch: sessionEpoch });
+            await saveNotesBatch(notesToWrite, { skipLimits: true, expectedEpoch: sessionEpoch, fromCloudSync: true });
             if (isSessionStale()) {
                 restoreOnFailure = null;
                 return staleAbortResult();
@@ -690,7 +697,7 @@ const runCloudSyncInternal = async (
             if (current.images && current.images.length > 0) {
                 await Promise.all(current.images.map(deleteImage));
             }
-            await deleteNote(id, { expectedEpoch: sessionEpoch });
+            await deleteNote(id, { expectedEpoch: sessionEpoch, fromCloudSync: true });
             if (isSessionStale()) return staleAbortResult();
             removedCount++;
         }
@@ -715,6 +722,7 @@ const runCloudSyncInternal = async (
         }
 
         if (isSessionStale()) return staleAbortResult();
+        clearLocalVaultDirtyIfClean(syncStartDirtyToken);
         // ISO, so it can be shown in whatever language the app is in later (SyncDialog).
         const now = new Date().toISOString();
         localStorage.setItem(adapter.lastSyncedKey, now);

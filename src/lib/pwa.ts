@@ -198,6 +198,9 @@ export const startPwa = (): void => {
             // version every hour, as opening the app would.
             onRegisteredSW(_swUrl, registration) {
                 if (!registration) return;
+                if (navigator.onLine) {
+                    void registration.update().catch(() => {});
+                }
                 setInterval(() => {
                     if (document.visibilityState === "visible" && navigator.onLine) {
                         void registration.update().catch(() => {});

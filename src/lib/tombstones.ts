@@ -1,5 +1,6 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 import type { TagChange, Tombstone } from "@/types/note";
+import { markLocalVaultDirty } from "@/lib/cloud-sync-state";
 
 /**
  * Local store of tombstones: ids of notes this device has permanently deleted,
@@ -33,6 +34,7 @@ export const writeTombstones = (tombstones: Tombstone[]): void => {
 };
 
 export const recordTombstone = (id: string, deletedAt: number = Date.now()): void => {
+    markLocalVaultDirty();
     writeTombstones(mergeTombstones(readTombstones(), [{ id, deletedAt }]));
 };
 
@@ -69,6 +71,7 @@ export const writeTagChanges = (changes: TagChange[]): void => {
 };
 
 export const recordTagChange = (name: string, deleted: boolean, at: number = Date.now()): void => {
+    markLocalVaultDirty();
     writeTagChanges(mergeTagChanges(readTagChanges(), [{ name, deleted, at }]));
 };
 

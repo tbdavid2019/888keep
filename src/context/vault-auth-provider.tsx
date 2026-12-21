@@ -25,11 +25,12 @@ import {
 import { awaitActiveCloudSyncs, runCloudSync } from "@/lib/cloud-sync-runner";
 import {
     getSyncSessionEpoch,
+    hasLocalVaultDirty,
     invalidateSyncSessions,
     isAnyCloudSyncing,
     markPostSwitchCloudSyncComplete,
 } from "@/lib/cloud-sync-state";
-import { awaitPendingWrites } from "@/lib/pending-writes";
+import { awaitPendingWrites, hasPendingWrites } from "@/lib/pending-writes";
 import { vt } from "@/lib/vault-i18n";
 import { showError, showSuccess } from "@/utils/toast";
 
@@ -332,39 +333,38 @@ export const VaultAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             switchingRef.current = true;
             setIsSwitchingSpace(true);
             try {
-                if (!options?.force && isAnyCloudSyncing()) {
-                    const settled = await awaitActiveCloudSyncs(8000);
-                    if (!settled || isAnyCloudSyncing()) {
-                        showError(vt("sync.busySwitch"), forceSwitchToast);
-                        return;
+                const needsFlush = !options?.force && (hasLocalVaultDirty() || hasPendingWrites());
+                if (needsFlush) {
+                    if (isAnyCloudSyncing()) {
+                        const settled = await awaitActiveCloudSyncs(12000);
+                        if (!settled || isAnyCloudSyncing()) {
+                            showError(vt("sync.busySwitch"), forceSwitchToast);
+                            return;
+                        }
                     }
-                }
-                if (options?.force) {
-                    // Abort any stale in-flight cloud sync BEFORE draining pending writes and wiping cache.
-                    invalidateSyncSessions();
-                }
-                // Ensure any in-flight local note writes settle before flushing or wiping local cache.
-                await awaitPendingWrites();
-                // 1. Flush current space changes to R2 before clearing local cache (unless forced for emergency access).
-                if (cloudVaultEnabled && !options?.force) {
-                    const flush = await runDirectSpaceSync(activeSpace, user.id, handleSessionExpired);
-                    if (flush.status !== "success") {
-                        const title =
-                            flush.status === "conflict"
-                                ? vt("sync.conflictSwitch")
-                                : vt("sync.abortedSwitch");
-                        const detail =
-                            flush.status === "error" && flush.message ? flush.message : undefined;
-                        showError(title, {
-                            ...forceSwitchToast,
-                            ...(detail ? { description: detail } : {}),
-                        });
-                        return;
-                    }
-                    // Invalidate any lingering background sync before wiping cache after flush.
-                    invalidateSyncSessions();
+                    // Ensure any in-flight local note writes settle before flushing or wiping local cache.
                     await awaitPendingWrites();
+                    // Flush only if local edits are still dirty after awaiting any in-flight sync.
+                    if (cloudVaultEnabled && (hasLocalVaultDirty() || hasPendingWrites())) {
+                        const flush = await runDirectSpaceSync(activeSpace, user.id, handleSessionExpired);
+                        if (flush.status !== "success") {
+                            const title =
+                                flush.status === "conflict"
+                                    ? vt("sync.conflictSwitch")
+                                    : vt("sync.abortedSwitch");
+                            const detail =
+                                flush.status === "error" && flush.message ? flush.message : undefined;
+                            showError(title, {
+                                ...forceSwitchToast,
+                                ...(detail ? { description: detail } : {}),
+                            });
+                            return;
+                        }
+                    }
                 }
+                // No unsynced local edits remain (or switch was forced): abort any idle pull and drain writes before wiping cache.
+                invalidateSyncSessions();
+                await awaitPendingWrites();
 
                 // 2. Barrier sibling tabs via both BroadcastChannel and localStorage fallback BEFORE wiping shared IndexedDB.
                 setBarrierStorage(true);
@@ -427,16 +427,17 @@ export const VaultAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     const logout = useCallback(
         async (options?: { force?: boolean }) => {
-            if (!options?.force && isAnyCloudSyncing()) {
+            const needsFlush = !options?.force && (hasLocalVaultDirty() || hasPendingWrites());
+            if (needsFlush && isAnyCloudSyncing()) {
                 showError(vt("sync.busyLogout"));
                 return;
             }
-            if (options?.force) {
+            if (!needsFlush) {
                 invalidateSyncSessions();
             }
             // Wait for any in-flight local note writes before flushing or wiping storage.
             await awaitPendingWrites();
-            if (!options?.force && cloudVaultEnabled && user) {
+            if (needsFlush && cloudVaultEnabled && user) {
                 try {
                     const flush = await runDirectSpaceSync(activeSpace, user.id, handleSessionExpired);
                     if (flush.status !== "success") {

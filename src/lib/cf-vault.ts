@@ -9,7 +9,12 @@ import { clearSanitizeHtmlCache } from "@/lib/note-html-sanitizer";
 import { normalizeCloudMasterKeyPayload } from "@/lib/cloud-master-key";
 import { V2_KEY_FILE_NAME, clearV2State } from "@/lib/cloud-key-v2";
 import { clearKeepLocalPending, clearUnrestoredNotes } from "@/lib/cloud-sync-runner";
-import { getSyncSessionEpoch, getSyncSessionSignal, invalidateSyncSessions } from "@/lib/cloud-sync-state";
+import {
+    getSyncSessionEpoch,
+    getSyncSessionSignal,
+    invalidateSyncSessions,
+    resetLocalVaultDirty,
+} from "@/lib/cloud-sync-state";
 import { awaitPendingWrites } from "@/lib/pending-writes";
 import { setCloudKeyCache, setCloudKeyPushPending } from "@/lib/pin";
 import { clearTombstones } from "@/lib/tombstones";
@@ -114,6 +119,7 @@ export const clearLocalVaultCache = async (): Promise<void> => {
     clearUnrestoredNotes();
     clearKeepLocalPending("cloudflare");
     clearV2State();
+    resetLocalVaultDirty();
     setCloudKeyCache(null);
     setCloudKeyPushPending(false);
 };

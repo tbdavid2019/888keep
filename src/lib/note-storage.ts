@@ -23,7 +23,7 @@ import { normalizeNoteColor } from './note-colors';
 import { clearTombstones } from './tombstones';
 import { isValidPositionKey } from './note-order';
 import { hasNativeStorage, isDesktopApp } from './platform';
-import { getSyncSessionEpoch } from './cloud-sync-state';
+import { getSyncSessionEpoch, markLocalVaultDirty } from './cloud-sync-state';
 import { desktopNoteStorage } from './desktop-note-storage';
 import { trackPendingWrite } from './pending-writes';
 
@@ -409,6 +409,7 @@ const applyNoteLimits = (
 
 export const saveNote = async (note: Note, options?: { skipLimits?: boolean }): Promise<boolean> =>
   trackPendingWrite((async () => {
+    markLocalVaultDirty();
     const { finalNote, wasTrimmed } = applyNoteLimits(note, options?.skipLimits);
 
     if (!isNative) {
@@ -437,12 +438,15 @@ export const saveNote = async (note: Note, options?: { skipLimits?: boolean }): 
  */
 export const saveNotesBatch = async (
   notes: Note[],
-  options?: { skipLimits?: boolean; expectedEpoch?: number },
+  options?: { skipLimits?: boolean; expectedEpoch?: number; fromCloudSync?: boolean },
 ): Promise<boolean> =>
   trackPendingWrite((async () => {
     const isStaleEpoch = () =>
       options?.expectedEpoch !== undefined && options.expectedEpoch !== getSyncSessionEpoch();
     if (notes.length === 0 || isStaleEpoch()) return false;
+    if (!options?.fromCloudSync) {
+      markLocalVaultDirty();
+    }
     let anyTrimmed = false;
     const prepared = notes.map((note) => {
       const { finalNote, wasTrimmed } = applyNoteLimits(note, options?.skipLimits);
@@ -505,10 +509,16 @@ export const saveNotesBatch = async (
   })());
 
 /** Permanently removes the note on every platform. Moving to the Bin is a saveNote with isDeleted. */
-export const deleteNote = async (id: string, options?: { expectedEpoch?: number }): Promise<void> =>
+export const deleteNote = async (
+  id: string,
+  options?: { expectedEpoch?: number; fromCloudSync?: boolean },
+): Promise<void> =>
   trackPendingWrite((async () => {
     if (options?.expectedEpoch !== undefined && options.expectedEpoch !== getSyncSessionEpoch()) {
       return;
+    }
+    if (!options?.fromCloudSync) {
+      markLocalVaultDirty();
     }
     if (!isNative) {
       const all = webLoadNotes().filter((n) => n.id !== id);

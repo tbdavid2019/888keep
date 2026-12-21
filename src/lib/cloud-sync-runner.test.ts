@@ -64,6 +64,9 @@ const sessionEpochState = { value: 0 };
 vi.mock("@/lib/cloud-sync-state", () => ({
     setCloudSyncState: () => {},
     getSyncSessionEpoch: () => sessionEpochState.value,
+    getLocalDirtyToken: () => null,
+    clearLocalVaultDirtyIfClean: () => {},
+    markLocalVaultDirty: () => "test-token",
 }));
 vi.mock("@/utils/toast", () => ({ showSuccess: () => {}, showError: () => {} }));
 vi.mock("@/lib/image-storage", () => ({

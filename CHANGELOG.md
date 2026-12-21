@@ -7,6 +7,10 @@
 ## 2026-12-21
 
 ### 修復（Fixed）
+- **消弭未異動任何筆記時切換空間仍被「正在同步中」擋下的問題**：
+  - 於 `src/lib/cloud-sync-state.ts`、`src/lib/note-storage.ts` 與 `src/lib/tombstones.ts` 新增本機未同步異動追蹤（`markLocalVaultDirty` / `hasLocalVaultDirty` / `clearLocalVaultDirtyIfClean`，僅由使用者編輯／刪除／標籤變更觸發，`fromCloudSync: true` 雲端回寫不觸發）。
+  - 更新 `src/context/vault-auth-provider.tsx` 的 `switchSpace` 與 `logout`：若本機無任何未同步變更，切換空間將直接中止背景啟動拉取並立即完成切換，不再等待或彈出「正在同步中」提示；僅於確實有未同步異動時才等待背景同步或上傳沖刷。
+  - 更新 `src/lib/pwa.ts` 於頁面載入即主動呼叫一次 `registration.update()`，加速取得新部署版本，避免分頁長時間停留在舊版快取。
 - **消弭切換空間時的「正在同步中」撞車與重複啟動同步問題**：
   - 於 `src/lib/cloud-sync-runner.ts` 新增 `awaitActiveCloudSyncs(timeoutMs)`，並更新 `src/context/vault-auth-provider.tsx` 的 `switchSpace`：若點擊切換空間時背景正在自動同步，會自動切換為等待畫面並平順等待最多 8 秒待其完成後無縫切換，不再立刻退回錯誤；僅於真正逾時或失敗時才提示「略過同步直接切換」。
   - 於 `src/lib/cloud-sync-state.ts` 與 `src/pages/Index.tsx` 加入一次性的空間切換完成標記（`markPostSwitchCloudSyncComplete` / `consumePostSwitchCloudSyncComplete`），僅跳過剛完成切換重掛載時的重複啟動 `performAutoSync()`（不影響正常重開／重整的啟動同步）。

@@ -36,9 +36,84 @@ export const getCloudSyncState = (provider: CloudSyncProvider): boolean => {
     return syncStateByProvider[provider];
 };
 
+const LOCAL_DIRTY_STORAGE_KEY = "888keep-has-local-edits";
 let syncSessionEpoch = 0;
 let syncSessionAbortController = new AbortController();
 let postSwitchCompletedEpoch: number | null = null;
+let inMemoryDirtyToken: string | null = null;
+let dirtyStorageFailed = false;
+let dirtyTokenSeq = 0;
+
+const newDirtyToken = (): string => {
+    dirtyTokenSeq += 1;
+    const rand = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : Math.random().toString(36).slice(2);
+    return `${Date.now()}:${dirtyTokenSeq}:${rand}`;
+};
+
+/** Read the shared cross-tab dirty token (`null` when clean, `undefined` when storage is inaccessible). */
+export const getLocalDirtyToken = (): string | null | undefined => {
+    try {
+        return localStorage.getItem(LOCAL_DIRTY_STORAGE_KEY);
+    } catch {
+        dirtyStorageFailed = true;
+        return undefined;
+    }
+};
+
+/** Record that a local note, label, or deletion was modified since the last completed cloud sync. */
+export const markLocalVaultDirty = (): string => {
+    const token = newDirtyToken();
+    inMemoryDirtyToken = token;
+    try {
+        localStorage.setItem(LOCAL_DIRTY_STORAGE_KEY, token);
+    } catch {
+        dirtyStorageFailed = true;
+    }
+    return token;
+};
+
+/** True when this browser holds local note/label/delete edits not yet confirmed in cloud sync (fails closed on storage errors). */
+export const hasLocalVaultDirty = (): boolean => {
+    if (inMemoryDirtyToken !== null || dirtyStorageFailed) return true;
+    try {
+        return localStorage.getItem(LOCAL_DIRTY_STORAGE_KEY) !== null;
+    } catch {
+        dirtyStorageFailed = true;
+        return true;
+    }
+};
+
+/** Unconditionally reset local dirty state during an explicit cache teardown (`clearLocalVaultCache`). */
+export const resetLocalVaultDirty = (): void => {
+    inMemoryDirtyToken = null;
+    dirtyStorageFailed = false;
+    try {
+        localStorage.removeItem(LOCAL_DIRTY_STORAGE_KEY);
+    } catch {
+        // Ignored during barriered cache teardown
+    }
+};
+
+/** Clear local dirty state only when the shared dirty token still matches `expectedToken` (preserving sibling-tab or newer edits). */
+export const clearLocalVaultDirtyIfClean = (expectedToken: string | null | undefined): void => {
+    if (expectedToken === undefined) return;
+    if (inMemoryDirtyToken !== null && inMemoryDirtyToken !== expectedToken) {
+        return;
+    }
+    try {
+        const current = localStorage.getItem(LOCAL_DIRTY_STORAGE_KEY);
+        if (current !== null && current !== expectedToken) {
+            return;
+        }
+        localStorage.removeItem(LOCAL_DIRTY_STORAGE_KEY);
+        inMemoryDirtyToken = null;
+        dirtyStorageFailed = false;
+    } catch {
+        dirtyStorageFailed = true;
+    }
+};
 
 /** Mark that a space switch just pulled the target cloud vault so only that remount skips duplicate startup sync. */
 export const markPostSwitchCloudSyncComplete = (epoch: number): void => {
