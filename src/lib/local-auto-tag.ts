@@ -64,7 +64,7 @@ export const suggestLocalTags = (
   if (!haystack.trim()) return [];
 
   const strictOnly = Boolean(options?.strictOnly);
-  const maxTags = Math.min(4, Math.max(1, options?.maxTags ?? (strictOnly ? 2 : 4)));
+  const maxTags = Math.min(5, Math.max(1, options?.maxTags ?? (strictOnly ? 2 : 4)));
   const found: string[] = [];
   const seenLower = new Set(options?.ignoreExistingTags ? [] : note.tags.map((t) => t.toLowerCase()));
   const allowedByLower = new Map(existingTags.map((t) => [t.trim().toLowerCase(), t.trim()]));

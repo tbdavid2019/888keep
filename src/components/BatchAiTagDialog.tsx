@@ -178,7 +178,16 @@ const BatchAiTagSession: React.FC<{
   const [recentLogs, setRecentLogs] = useState<BatchResultLog[]>([]);
 
   const cancelRef = useRef(false);
+  const step1SectionRef = useRef<HTMLDivElement | null>(null);
+  const [pulseStep1, setPulseStep1] = useState(false);
   const busy = isRunning || isLocalRunning || isSuggesting || isClearing;
+
+  const promptStep1Required = () => {
+    setError(tVault("batchTag.step1Required"));
+    step1SectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setPulseStep1(true);
+    setTimeout(() => setPulseStep1(false), 1200);
+  };
 
   const activeTargets = useMemo(() => {
     if (scope === "selected") return selectedTargets;
@@ -294,7 +303,7 @@ const BatchAiTagSession: React.FC<{
   const handleLocalPass = async () => {
     if (busy || activeTargets.length === 0) return;
     if (taxonomyTags.length === 0) {
-      setError(tVault("batchTag.step1Required"));
+      promptStep1Required();
       return;
     }
     setIsLocalRunning(true);
@@ -356,7 +365,7 @@ const BatchAiTagSession: React.FC<{
   const handleStart = async () => {
     if (busy || activeTargets.length === 0) return;
     if (taxonomyTags.length === 0) {
-      setError(tVault("batchTag.step1Required"));
+      promptStep1Required();
       return;
     }
 
@@ -568,7 +577,13 @@ const BatchAiTagSession: React.FC<{
           )}
 
           {/* Step 1: Converge & Lock Category List */}
-          <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-3">
+          <div
+            ref={step1SectionRef}
+            className={cn(
+              "rounded-xl border border-border bg-muted/20 p-3.5 space-y-3 transition-shadow",
+              pulseStep1 && "ring-2 ring-brand border-brand",
+            )}
+          >
             <div>
               <div className="text-sm font-semibold flex items-center gap-1.5">
                 <Lock className="h-4 w-4 text-brand" aria-hidden="true" />
@@ -579,26 +594,34 @@ const BatchAiTagSession: React.FC<{
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-muted-foreground">
-                {tVault("batchTag.targetCountLabel")}
-              </span>
-              {[8, 12, 15].map((cnt) => (
-                <button
-                  key={cnt}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setTargetCount(cnt)}
-                  className={cn(
-                    "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                    targetCount === cnt
-                      ? "border-brand bg-brand-container/60 text-brand-container-foreground font-medium"
-                      : "border-border bg-background hover:bg-muted/60",
-                  )}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="taxonomy-target-slider"
+                  className="text-xs font-medium text-muted-foreground"
                 >
-                  {tVault("batchTag.targetOption", { count: cnt })}
-                </button>
-              ))}
+                  {tVault("batchTag.targetCountLabel")}
+                </label>
+                <span className="rounded-full border border-brand/30 bg-brand-container/60 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-brand-container-foreground">
+                  {tVault("batchTag.targetOption", { count: targetCount })}
+                </span>
+              </div>
+              <input
+                id="taxonomy-target-slider"
+                type="range"
+                min={4}
+                max={25}
+                step={1}
+                disabled={busy}
+                value={targetCount}
+                onChange={(e) => setTargetCount(Number(e.target.value))}
+                className="w-full h-2 cursor-pointer accent-[hsl(var(--brand))] disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums px-0.5">
+                <span>4</span>
+                <span>12</span>
+                <span>25</span>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -732,7 +755,14 @@ const BatchAiTagSession: React.FC<{
 
           {/* Step 2: Classify Using Locked List */}
           <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-3">
-            <div className="text-sm font-semibold">{tVault("batchTag.step2Title")}</div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-semibold">{tVault("batchTag.step2Title")}</div>
+              {taxonomyTags.length === 0 && (
+                <span className="rounded-full border border-warning/40 bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning-foreground dark:text-warning">
+                  {tVault("batchTag.step2NeedsStep1")}
+                </span>
+              )}
+            </div>
 
             {/* Scope selection */}
             <div className="space-y-2" role="radiogroup" aria-label={tVault("batchTag.step2Title")}>
@@ -790,26 +820,33 @@ const BatchAiTagSession: React.FC<{
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                {tVault("batchTag.maxPerNoteLabel")}
-              </span>
-              {[1, 2].map((cnt) => (
-                <button
-                  key={cnt}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setMaxPerNote(cnt)}
-                  className={cn(
-                    "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                    maxPerNote === cnt
-                      ? "border-brand bg-brand-container/60 text-brand-container-foreground font-medium"
-                      : "border-border bg-background hover:bg-muted/60",
-                  )}
-                >
-                  {tVault("batchTag.maxPerNoteOption", { count: cnt })}
-                </button>
-              ))}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="batch-max-tags-slider" className="text-xs font-medium text-muted-foreground">
+                  {tVault("batchTag.maxPerNoteLabel")}
+                </label>
+                <span className="rounded-full border border-brand/30 bg-brand-container/60 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-brand-container-foreground">
+                  {tVault("batchTag.maxPerNoteOption", { count: maxPerNote })}
+                </span>
+              </div>
+              <input
+                id="batch-max-tags-slider"
+                type="range"
+                min={1}
+                max={5}
+                step={1}
+                disabled={busy}
+                value={maxPerNote}
+                onChange={(e) => setMaxPerNote(Number(e.target.value))}
+                className="w-full h-2 cursor-pointer accent-[hsl(var(--brand))] disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums px-0.5">
+                <span>1</span>
+                <span>2</span>
+                <span>3</span>
+                <span>4</span>
+                <span>5</span>
+              </div>
             </div>
 
             <div className="flex items-center gap-2.5 px-0.5">
@@ -834,9 +871,10 @@ const BatchAiTagSession: React.FC<{
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={busy || taxonomyTags.length === 0}
+                  disabled={busy}
+                  aria-disabled={taxonomyTags.length === 0}
                   onClick={() => void handleLocalPass()}
-                  className="w-full gap-1.5"
+                  className={cn("w-full gap-1.5", taxonomyTags.length === 0 && "opacity-70")}
                 >
                   {isLocalRunning ? (
                     <Loader2 className="h-4 w-4 animate-spin text-brand" aria-hidden="true" />
@@ -946,8 +984,14 @@ const BatchAiTagSession: React.FC<{
               <Button
                 type="button"
                 onClick={() => void handleStart()}
-                disabled={busy || activeTargets.length === 0 || taxonomyTags.length === 0}
-                className="bg-brand text-brand-foreground hover:bg-brand/90 gap-1.5"
+                disabled={busy || activeTargets.length === 0}
+                aria-disabled={taxonomyTags.length === 0}
+                className={cn(
+                  "gap-1.5 text-brand-foreground",
+                  taxonomyTags.length === 0
+                    ? "bg-brand/45 hover:bg-brand/55"
+                    : "bg-brand hover:bg-brand/90",
+                )}
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
                 <span>{tVault("batchTag.start", { count: activeTargets.length })}</span>
