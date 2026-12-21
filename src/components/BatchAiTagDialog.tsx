@@ -179,15 +179,8 @@ const BatchAiTagSession: React.FC<{
 
   const cancelRef = useRef(false);
   const step1SectionRef = useRef<HTMLDivElement | null>(null);
-  const [pulseStep1, setPulseStep1] = useState(false);
+  const [pendingAutoConfirm, setPendingAutoConfirm] = useState(false);
   const busy = isRunning || isLocalRunning || isSuggesting || isClearing;
-
-  const promptStep1Required = () => {
-    setError(tVault("batchTag.step1Required"));
-    step1SectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    setPulseStep1(true);
-    setTimeout(() => setPulseStep1(false), 1200);
-  };
 
   const activeTargets = useMemo(() => {
     if (scope === "selected") return selectedTargets;
@@ -223,10 +216,11 @@ const BatchAiTagSession: React.FC<{
     });
   };
 
-  const handleSuggestTaxonomy = async () => {
+  const handleSuggestTaxonomy = async (scrollToChips = false) => {
     if (busy || libraryNotes.length === 0) return;
     setEditingTag(null);
     setEditingValue("");
+    setPendingAutoConfirm(false);
     setIsSuggesting(true);
     setError(null);
     setNotice(null);
@@ -258,9 +252,15 @@ const BatchAiTagSession: React.FC<{
         return;
       }
       setTaxonomyTags(res.data.categories.slice(0, MAX_TAXONOMY_CATEGORIES));
+      setPendingAutoConfirm(true);
       const msg = tVault("batchTag.suggestDone", { count: res.data.categories.length });
       setNotice(msg);
       showSuccess(msg);
+      if (scrollToChips) {
+        requestAnimationFrame(() => {
+          step1SectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      }
     } catch {
       setError(tVault("auth.errNetwork"));
     } finally {
@@ -272,6 +272,7 @@ const BatchAiTagSession: React.FC<{
     if (busy || existingTags.length === 0) return;
     setEditingTag(null);
     setEditingValue("");
+    setPendingAutoConfirm(true);
     // existingTags is already sorted by note frequency descending in Index.tsx
     setTaxonomyTags(existingTags.slice(0, targetCount));
     setNotice(tVault("batchTag.suggestDone", { count: Math.min(existingTags.length, targetCount) }));
@@ -281,6 +282,7 @@ const BatchAiTagSession: React.FC<{
     if (!onClearAllTags || busy) return;
     setEditingTag(null);
     setEditingValue("");
+    setPendingAutoConfirm(false);
     setIsClearing(true);
     setError(null);
     setNotice(null);
@@ -301,11 +303,8 @@ const BatchAiTagSession: React.FC<{
   };
 
   const handleLocalPass = async () => {
-    if (busy || activeTargets.length === 0) return;
-    if (taxonomyTags.length === 0) {
-      promptStep1Required();
-      return;
-    }
+    if (busy || activeTargets.length === 0 || taxonomyTags.length === 0) return;
+    setPendingAutoConfirm(false);
     setIsLocalRunning(true);
     setError(null);
     setNotice(null);
@@ -365,9 +364,10 @@ const BatchAiTagSession: React.FC<{
   const handleStart = async () => {
     if (busy || activeTargets.length === 0) return;
     if (taxonomyTags.length === 0) {
-      promptStep1Required();
+      await handleSuggestTaxonomy(true);
       return;
     }
+    setPendingAutoConfirm(false);
 
     cancelRef.current = false;
     setIsRunning(true);
@@ -580,8 +580,8 @@ const BatchAiTagSession: React.FC<{
           <div
             ref={step1SectionRef}
             className={cn(
-              "rounded-xl border border-border bg-muted/20 p-3.5 space-y-3 transition-shadow",
-              pulseStep1 && "ring-2 ring-brand border-brand",
+              "rounded-xl border border-border bg-muted/20 p-3.5 space-y-3 transition-colors",
+              pendingAutoConfirm && taxonomyTags.length > 0 && "border-brand/60 bg-brand-container/15",
             )}
           >
             <div>
@@ -755,14 +755,7 @@ const BatchAiTagSession: React.FC<{
 
           {/* Step 2: Classify Using Locked List */}
           <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm font-semibold">{tVault("batchTag.step2Title")}</div>
-              {taxonomyTags.length === 0 && (
-                <span className="rounded-full border border-warning/40 bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning-foreground dark:text-warning">
-                  {tVault("batchTag.step2NeedsStep1")}
-                </span>
-              )}
-            </div>
+            <div className="text-sm font-semibold">{tVault("batchTag.step2Title")}</div>
 
             {/* Scope selection */}
             <div className="space-y-2" role="radiogroup" aria-label={tVault("batchTag.step2Title")}>
@@ -867,22 +860,23 @@ const BatchAiTagSession: React.FC<{
                   <ShieldAlert className="h-4 w-4 text-brand shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{tVault("batchTag.quotaEstimate", { requests: estimatedRequests })}</span>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  aria-disabled={taxonomyTags.length === 0}
-                  onClick={() => void handleLocalPass()}
-                  className={cn("w-full gap-1.5", taxonomyTags.length === 0 && "opacity-70")}
-                >
-                  {isLocalRunning ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-brand" aria-hidden="true" />
-                  ) : (
-                    <Cpu className="h-4 w-4 text-brand" aria-hidden="true" />
-                  )}
-                  <span>{tVault("batchTag.localPass")}</span>
-                </Button>
+                {taxonomyTags.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void handleLocalPass()}
+                    className="w-full gap-1.5"
+                  >
+                    {isLocalRunning ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-brand" aria-hidden="true" />
+                    ) : (
+                      <Cpu className="h-4 w-4 text-brand" aria-hidden="true" />
+                    )}
+                    <span>{tVault("batchTag.localPass")}</span>
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -964,6 +958,13 @@ const BatchAiTagSession: React.FC<{
           )}
         </div>
 
+        {pendingAutoConfirm && taxonomyTags.length > 0 && !isRunning && (
+          <div className="flex items-center gap-2 rounded-lg border border-brand/40 bg-brand-container/45 px-3 py-2 text-xs font-medium text-foreground">
+            <CheckCircle2 className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
+            <span>{tVault("batchTag.autoConfirmBanner", { count: taxonomyTags.length })}</span>
+          </div>
+        )}
+
         <DialogFooter className="gap-2 sm:gap-2">
           {isRunning ? (
             <Button
@@ -984,17 +985,23 @@ const BatchAiTagSession: React.FC<{
               <Button
                 type="button"
                 onClick={() => void handleStart()}
-                disabled={busy || activeTargets.length === 0}
-                aria-disabled={taxonomyTags.length === 0}
-                className={cn(
-                  "gap-1.5 text-brand-foreground",
-                  taxonomyTags.length === 0
-                    ? "bg-brand/45 hover:bg-brand/55"
-                    : "bg-brand hover:bg-brand/90",
-                )}
+                disabled={busy || activeTargets.length === 0 || (taxonomyTags.length === 0 && libraryNotes.length === 0)}
+                className="bg-brand text-brand-foreground hover:bg-brand/90 gap-1.5"
               >
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-                <span>{tVault("batchTag.start", { count: activeTargets.length })}</span>
+                {isSuggesting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>
+                  {isSuggesting
+                    ? tVault("batchTag.suggesting")
+                    : taxonomyTags.length === 0
+                      ? tVault("batchTag.autoStart", { count: activeTargets.length })
+                      : pendingAutoConfirm
+                        ? tVault("batchTag.confirmAndStart", { count: activeTargets.length })
+                        : tVault("batchTag.start", { count: activeTargets.length })}
+                </span>
               </Button>
             </>
           )}

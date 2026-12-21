@@ -19,7 +19,7 @@
   - `App.tsx` 與 `Index.tsx` 支援雙向網址同步：點擊筆記卡片即更新為 `/?note=<id>`（保留 `?tag=` 篩選條件），支援瀏覽器「上一頁」返回關閉編輯器、重新整理／貼上直連網址（`/?note=<id>` 與 `/note/<id>`）直接開啟對應筆記。
 - **兩階段「封閉式分類表」AI 批次自動分類（Two-Phase Closed-Taxonomy）**：
   - Worker 新增 `POST /api/ai/hashtags/taxonomy` 端點（僅需 **1 次請求**抽樣筆記標題規劃 4～25 個固定高層大分類），並強化 `POST /api/ai/hashtags/batch` 支援 `strictTaxonomy` 嚴格模式與伺服器端白名單強制過濾（強制將輸出對應回鎖定清單並支援滑桿設定每篇 1～5 個分類，嚴禁 AI 自創零散專有名詞或第 N+1 個新標籤）。
-  - `BatchAiTagDialog`（`src/components/BatchAiTagDialog.tsx`）改版為「**Step 1：滑桿調整數量 + AI 建議／增刪點擊改名鎖定主分類 → Step 2：鎖定清單嚴格分類**」雙階段流程，加入「建議分類數（4～25）」與「每篇最多貼（1～5）」滑動橫桿、未鎖定 Step 1 時點擊 Step 2 按鈕自動捲動聚焦並高亮提醒、**一鍵清空全部現有標籤**、**覆蓋重分選項**，以及尊重鎖定清單的純本地零額度預分類器 `src/lib/local-auto-tag.ts`（`strictOnly` 模式與單元測試）。
+  - `BatchAiTagDialog`（`src/components/BatchAiTagDialog.tsx`）改版為「**單頁＋一鍵自動接續（One-Click Auto Pipeline）**」兩階段流程：尚未建立分類時底部主按鈕可直接點「自動分析並批次分類」，背景跑完 Step 1 即於下方彈出確認條（並支援滑桿調整建議分類數 `4～25` 與每篇上限 `1～5`、增刪點擊改名、**一鍵清空全部現有標籤**、**覆蓋重分選項**），確認後一鍵接續 Step 2 嚴格分類，並結合純本地零額度預分類器 `src/lib/local-auto-tag.ts`（`strictOnly` 模式與單元測試）。
   - `SidebarNav` 與 `Index.tsx` 左側邊欄標籤改為依 **筆記數量由多到少排序** 並顯示數量計數，快速區分主要分類與冷門標籤。
 
 ### 優化與修復（Changed & Performance）
