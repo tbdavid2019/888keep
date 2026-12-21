@@ -395,6 +395,10 @@ const AppContent = () => {
                 path="/"
                 element={<Index key={authEnabled ? `${user?.id ?? "anon"}:${activeSpace}:${vaultEpoch}` : "local"} />}
               />
+              <Route
+                path="/note/:noteId"
+                element={<Index key={authEnabled ? `${user?.id ?? "anon"}:${activeSpace}:${vaultEpoch}` : "local"} />}
+              />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>

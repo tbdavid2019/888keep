@@ -75,6 +75,23 @@ export const generateNoteHashtags = (payload: {
         body: JSON.stringify(payload),
     });
 
+export const generateBatchNoteHashtags = (payload: {
+    items: { id: string; title: string; content: string }[];
+    existingTags?: string[];
+    locale?: string;
+}) =>
+    apiJson<{
+        ok?: boolean;
+        results?: Record<string, string[]>;
+        providerUsed?: string;
+        modelUsed?: string;
+        fallbacksTried?: number;
+        error?: string;
+    }>("/api/ai/hashtags/batch", {
+        method: "POST",
+        body: JSON.stringify(payload),
+    });
+
 export const askAiNotesQa = (payload: {
     question: string;
     notes: { title: string; content: string; tags?: string[]; isPinned?: boolean; updatedAt?: number }[];

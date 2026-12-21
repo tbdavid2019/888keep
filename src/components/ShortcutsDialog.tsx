@@ -59,6 +59,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({
             rows: [
                 { keys: ["C"], labelKey: "shortcuts.newNote" },
                 { keys: ["L"], labelKey: "shortcuts.newList" },
+                { keys: ["D"], labelKey: "shortcuts.newDrawing" },
                 { keys: ["A"], labelKey: "shortcuts.askAi", visible: aiEnabled },
             ],
         },

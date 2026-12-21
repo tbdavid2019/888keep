@@ -28,7 +28,10 @@ import {
   Underline,
   X,
   ImageIcon,
+  Brush,
 } from "lucide-react";
+import { useVaultLocale } from "@/lib/vault-i18n";
+import DrawingDialog from "@/components/DrawingDialog";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -156,7 +159,9 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
   const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
   const [isReminderOpen, setIsReminderOpen] = useState(false);
   const [isLabelsOpen, setIsLabelsOpen] = useState(false);
+  const [isDrawingOpen, setIsDrawingOpen] = useState(false);
   const [showFormatting, setShowFormatting] = useState(false);
+  const { tVault } = useVaultLocale();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -283,10 +288,11 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
 
       try {
         await onSaveNote(newNote);
-      } catch (e) {
-        // Nothing was saved and the form stays open, so let it be tried again.
+      } catch {
+        // Nothing was saved and the form stays open (keeping any attached images)
+        // so the user can retry without leaving orphaned files behind.
         savingRef.current = false;
-        throw e;
+        return;
       }
 
       if (reminder) {
@@ -343,7 +349,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
 
     const handlePointerDown = (e: MouseEvent) => {
       // Don't close if any overlay dialog or popover is open
-      if (isColorPickerOpen || isReminderOpen || isLabelsOpen) return;
+      if (isColorPickerOpen || isReminderOpen || isLabelsOpen || isDrawingOpen) return;
 
       const target = e.target as HTMLElement | null;
       if (!target) return;
@@ -364,7 +370,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (!isColorPickerOpen && !isReminderOpen && !isLabelsOpen) {
+        if (!isColorPickerOpen && !isReminderOpen && !isLabelsOpen && !isDrawingOpen) {
           handleSaveAndClose();
         }
       }
@@ -381,6 +387,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
     isColorPickerOpen,
     isReminderOpen,
     isLabelsOpen,
+    isDrawingOpen,
     handleSaveAndClose,
   ]);
 
@@ -397,18 +404,46 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
     }
   };
 
+  const attachImageFile = useCallback(
+    async (file: File) => {
+      if (images.length >= IMAGES_PER_NOTE_MAX) {
+        toast.error(t("Maximum {{count}} images per note", { count: IMAGES_PER_NOTE_MAX }));
+        return;
+      }
+      const imgPath = await saveImage(file);
+      setImages((prev) => [...prev, imgPath]);
+      if (!isExpanded) {
+        savingRef.current = false;
+        setIsListMode(false);
+        setIsExpanded(true);
+        setTimeout(() => {
+          titleInputRef.current?.focus();
+        }, 50);
+      }
+    },
+    [images.length, isExpanded]
+  );
+
   // Image Upload Handlers
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
     try {
-      const imgPath = await saveImage(file);
-      setImages((prev) => [...prev, imgPath]);
+      await attachImageFile(file);
     } catch (err) {
       console.error("Failed to save image:", err);
+      toast.error(t("Failed to add image"));
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
+  };
+
+  const handleOpenDrawing = () => {
+    if (images.length >= IMAGES_PER_NOTE_MAX) {
+      toast.error(t("Maximum {{count}} images per note", { count: IMAGES_PER_NOTE_MAX }));
+      return;
+    }
+    setIsDrawingOpen(true);
   };
 
   const handlePastedImages = async ({ files, denied }: PastedImages) => {
@@ -467,49 +502,116 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
     }
   };
 
+  // Shared hidden file input & drawing modal across collapsed and expanded states
+  const sharedOverlays = (
+    <>
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleImageSelect}
+        accept="image/*"
+        className="hidden"
+      />
+      <DrawingDialog
+        open={isDrawingOpen}
+        onOpenChange={setIsDrawingOpen}
+        onSaveDrawing={attachImageFile}
+      />
+    </>
+  );
+
   // If collapsed: render Google Keep-style single-line input bar
   if (!isExpanded) {
     return (
-      <div
-        ref={containerRef}
-        onClick={() => handleExpand(false)}
-        className={cn(
-          "press-feedback w-full max-w-[600px] mx-auto mb-6 cursor-text",
-          "bg-card text-card-foreground border border-outline-variant shadow-elevation-1 rounded-card",
-          "px-4 py-2.5 flex items-center justify-between gap-3 transition-shadow hover:shadow-elevation-2"
-        )}
-      >
-        <span className="text-muted-foreground font-medium text-sm sm:text-base select-none">
-          {t("Take a note...")}
-        </span>
+      <>
+        {sharedOverlays}
+        <div
+          ref={containerRef}
+          onClick={() => handleExpand(false)}
+          className={cn(
+            "press-feedback w-full max-w-[600px] mx-auto mb-6 cursor-text",
+            "bg-card text-card-foreground border border-outline-variant shadow-elevation-1 rounded-card",
+            "px-4 py-2.5 flex items-center justify-between gap-3 transition-shadow hover:shadow-elevation-2"
+          )}
+        >
+          <span className="text-muted-foreground font-medium text-sm sm:text-base select-none">
+            {t("Take a note...")}
+          </span>
 
-        <div className="flex items-center">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-secondary"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleExpand(true);
-                }}
-              >
-                <SquareCheck className="h-5 w-5" />
-                <span className="sr-only">{t("New list")}</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>{t("New list")}</p>
-            </TooltipContent>
-          </Tooltip>
+          <div className="flex items-center gap-0.5">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-secondary"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleExpand(true);
+                  }}
+                >
+                  <SquareCheck className="h-5 w-5" />
+                  <span className="sr-only">{t("New list")}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{t("New list")}</p>
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-secondary"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenDrawing();
+                  }}
+                >
+                  <Brush className="h-5 w-5" />
+                  <span className="sr-only">{tVault("drawing.newNote")}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{tVault("drawing.newNote")}</p>
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-secondary"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    expectExternalActivity();
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  <ImageIcon className="h-5 w-5" />
+                  <span className="sr-only">{tVault("drawing.newImage")}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{tVault("drawing.newImage")}</p>
+              </TooltipContent>
+            </Tooltip>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   // Expanded View
   return (
+    <>
+    {sharedOverlays}
     <div
       ref={containerRef}
       style={getNoteTintVars(color) as React.CSSProperties}
@@ -519,14 +621,6 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
         "bg-card text-card-foreground border border-outline-variant shadow-elevation-2 rounded-card flex flex-col transition-colors duration-md3-short3 overflow-hidden"
       )}
     >
-      {/* Hidden File Input for Images */}
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={handleImageSelect}
-        accept="image/*"
-        className="hidden"
-      />
 
       {/* Image Attachments Header (if any) */}
       {images.length > 0 && (
@@ -557,7 +651,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
       )}
 
       {/* Title & Pin Row */}
-      <div className="flex items-center justify-between px-4 pt-3 pb-1 gap-2">
+      <div className="flex items-center justify-between px-4 pt-3 pb-2 gap-2 border-b border-foreground/[0.07]">
         <input
           ref={titleInputRef}
           type="text"
@@ -716,6 +810,25 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
             </TooltipTrigger>
             <TooltipContent>
               <p>{t("Add image")}</p>
+            </TooltipContent>
+          </Tooltip>
+
+          {/* Add Drawing */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={handleOpenDrawing}
+                className="text-secondary"
+              >
+                <Brush className="h-5 w-5" />
+                <span className="sr-only">{tVault("drawing.addDrawing")}</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>{tVault("drawing.addDrawing")}</p>
             </TooltipContent>
           </Tooltip>
 
@@ -940,5 +1053,6 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
         onCreateTag={onCreateTag}
       />
     </div>
+    </>
   );
 };

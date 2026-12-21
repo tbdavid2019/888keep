@@ -3,8 +3,9 @@
 
 import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Lightbulb, Tag, Archive, Pencil, Trash2 } from "lucide-react";
+import { Lightbulb, Tag, Archive, Pencil, Trash2, Sparkles } from "lucide-react";
 import { t } from "@/i18n";
+import { useVaultLocale } from "@/lib/vault-i18n";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,7 @@ interface SidebarNavProps {
   uniqueTags: string[];
   onClose?: () => void;
   onEditLabels?: () => void;
+  onBatchAiTag?: () => void;
   collapsed?: boolean;
 }
 
@@ -22,9 +24,10 @@ const itemClass =
 const selectedClass =
   "bg-brand-container text-brand-container-foreground hover:bg-brand-container/90";
 
-const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, onClose, onEditLabels, collapsed = false }) => {
+const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, onClose, onEditLabels, onBatchAiTag, collapsed = false }) => {
   const [searchParams] = useSearchParams();
   const selectedTag = searchParams.get("tag");
+  const { tVault } = useVaultLocale();
 
   const handleNavigation = () => {
     if (onClose) {
@@ -94,6 +97,22 @@ const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, onClose, onEditLabe
         >
           <Pencil />
           <span className={labelClass}>{t("Edit labels")}</span>
+        </Button>
+      )}
+
+      {onBatchAiTag && (
+        <Button
+          variant="ghost"
+          className={cn(itemClass, "text-brand hover:text-brand", collapsed && "ps-[26px]")}
+          onClick={() => {
+            onBatchAiTag();
+            handleNavigation();
+          }}
+          title={collapsed ? tVault("batchTag.menu") : undefined}
+          aria-label={collapsed ? tVault("batchTag.menu") : undefined}
+        >
+          <Sparkles />
+          <span className={labelClass}>{tVault("batchTag.menu")}</span>
         </Button>
       )}
 

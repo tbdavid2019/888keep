@@ -21,7 +21,8 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Upload, Bell, Info, Palette, Copy, Share2, Sparkles, Loader2 } from "lucide-react";
+import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Upload, Bell, Info, Palette, Copy, Share2, Sparkles, Loader2, Brush } from "lucide-react";
+import DrawingDialog from "@/components/DrawingDialog";
 import { generateNoteHashtags } from "@/lib/ai-client";
 import { getRuntimeConfig } from "@/lib/runtime-config";
 import { useVaultLocale } from "@/lib/vault-i18n";
@@ -98,6 +99,8 @@ interface NoteEditorProps {
      * quickly on close while the ghost takes over.
      */
     morph?: boolean;
+    /** Lets Index trigger NoteEditor's full close/save flow on Browser Back. Returns false if an inner dialog intercepted. */
+    requestCloseRef?: React.MutableRefObject<(() => boolean) | null>;
 }
 
 // The fields that count as "the user changed this note". Used for the baseline
@@ -130,6 +133,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     autoFocus = true,
     focusTarget = "body",
     morph = false,
+    requestCloseRef,
 }) => {
     const isMobile = useIsMobile();
     const isDeleted = initialNote?.isDeleted === true;
@@ -187,6 +191,8 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     const [isFileInfoOpen, setIsFileInfoOpen] = useState(false);
     const [color, setColor] = useState<string>(DEFAULT_NOTE_COLOR);
     const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
+    const [isDrawingOpen, setIsDrawingOpen] = useState(false);
+    const drawingCloseRef = useRef<(() => void) | null>(null);
 
     const noteIdRef = useRef<string>(initialNote?.id || safeRandomUUID());
     const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -216,6 +222,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
 
     const isLabelsOpenRef = useRef(isLabelsOpen);
     const isReminderSheetOpenRef = useRef(isReminderSheetOpen);
+    const isDrawingOpenRef = useRef(isDrawingOpen);
     const fullscreenImageSrcRef = useRef(fullscreenImageSrc);
     const fullscreenOverlayRef = useRef<HTMLDivElement>(null);
 
@@ -228,6 +235,10 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     }, [isReminderSheetOpen]);
 
     useEffect(() => {
+        isDrawingOpenRef.current = isDrawingOpen;
+    }, [isDrawingOpen]);
+
+    useEffect(() => {
         fullscreenImageSrcRef.current = fullscreenImageSrc;
     }, [fullscreenImageSrc]);
 
@@ -235,6 +246,9 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     useBackToClose("note-editor", isMobile && isOpen, () => handleCloseEditorRef.current(), () => {
         if (fullscreenImageSrcRef.current) {
             setFullscreenImageSrc(null);
+        } else if (isDrawingOpenRef.current) {
+            if (drawingCloseRef.current) drawingCloseRef.current();
+            else setIsDrawingOpen(false);
         } else if (isLabelsOpenRef.current) {
             setIsLabelsOpen(false);
         } else if (isReminderSheetOpenRef.current) {
@@ -244,6 +258,22 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
         }
         return true;
     });
+
+    useEffect(() => {
+        if (!requestCloseRef) return;
+        requestCloseRef.current = () => {
+            if (isDrawingOpenRef.current) {
+                if (drawingCloseRef.current) drawingCloseRef.current();
+                else setIsDrawingOpen(false);
+                return false;
+            }
+            handleCloseEditorRef.current();
+            return true;
+        };
+        return () => {
+            requestCloseRef.current = null;
+        };
+    }, [requestCloseRef]);
 
     // The editor instance the open note was loaded into, and the body it was
     // last given. On slow phones useEditor's first instance can be destroyed
@@ -740,17 +770,24 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     // Loaded (or failed) images only; ones still decrypting appear when ready.
     const shownImages = images.filter((path) => imageSrcs[path] !== undefined);
 
-    // Shared by the image picker and pasting an image into the body.
-    const addImageFiles = async (files: File[]) => {
+    // Shared by the image picker, drawing modal, and pasting an image into the body.
+    const addImageFiles = async (files: File[], opts?: { throwOnError?: boolean }) => {
         const room = IMAGES_PER_NOTE_MAX - images.length;
         if (files.length > room) toast.error(t("Maximum {{count}} images per note", { count: IMAGES_PER_NOTE_MAX }));
         for (const file of files.slice(0, Math.max(room, 0))) {
+            let savedPath: string | null = null;
             try {
-                const path = await saveImage(file);
-                const src = await getImageSrc(path);
-                setImages(prev => [...prev, path]);
-                setImageSrcs(prev => ({ ...prev, [path]: src }));
-            } catch {
+                savedPath = await saveImage(file);
+                const src = await getImageSrc(savedPath);
+                setImages(prev => [...prev, savedPath!]);
+                setImageSrcs(prev => ({ ...prev, [savedPath!]: src }));
+            } catch (err) {
+                if (savedPath) {
+                    await deleteImage(savedPath).catch(() => {});
+                }
+                if (opts?.throwOnError) {
+                    throw err;
+                }
                 toast.error(t("Failed to add image"));
             }
         }
@@ -1237,35 +1274,37 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                         )}
 
                         {/* Title */}
-                        <LinkHighlightedTextarea
-                            id="title"
-                            ref={titleTextareaRef}
-                            value={title}
-                            maxLength={TITLE_MAX}
-                            onChange={(e) => {
-                                setTitle(e.target.value);
-                                adjustTitleHeight();
-                            }}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    if (isChecklistMode) {
-                                        const bodyTextareas = document.querySelectorAll<HTMLTextAreaElement>('div[role="dialog"] textarea:not(#title)');
-                                        if (bodyTextareas.length > 0) {
-                                            const target = bodyTextareas[0];
-                                            target.focus();
-                                            target.setSelectionRange(target.value.length, target.value.length);
+                        <div className="border-b border-foreground/[0.08] pb-2 mb-3">
+                            <LinkHighlightedTextarea
+                                id="title"
+                                ref={titleTextareaRef}
+                                value={title}
+                                maxLength={TITLE_MAX}
+                                onChange={(e) => {
+                                    setTitle(e.target.value);
+                                    adjustTitleHeight();
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        if (isChecklistMode) {
+                                            const bodyTextareas = document.querySelectorAll<HTMLTextAreaElement>('div[role="dialog"] textarea:not(#title)');
+                                            if (bodyTextareas.length > 0) {
+                                                const target = bodyTextareas[0];
+                                                target.focus();
+                                                target.setSelectionRange(target.value.length, target.value.length);
+                                            }
+                                        } else if (editor && !editor.isDestroyed) {
+                                            editor.commands.focus();
                                         }
-                                    } else if (editor && !editor.isDestroyed) {
-                                        editor.commands.focus();
                                     }
-                                }
-                            }}
-                            rows={1}
-                            readOnly={isDeleted}
-                            className="w-full bg-transparent text-foreground border-0 focus:outline-none text-xl font-semibold px-0 mb-2 placeholder:text-muted-foreground resize-none overflow-hidden h-auto"
-                            placeholder={t("Title")}
-                        />
+                                }}
+                                rows={1}
+                                readOnly={isDeleted}
+                                className="w-full bg-transparent text-foreground border-0 focus:outline-none text-xl font-semibold px-0 placeholder:text-muted-foreground resize-none overflow-hidden h-auto"
+                                placeholder={t("Title")}
+                            />
+                        </div>
 
                         {/* Reminder chip */}
                         {reminder && (
@@ -1357,6 +1396,28 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                     </Button>
                                 </TooltipTrigger>
                                 <TooltipContent><p>{t("Add Photo")}</p></TooltipContent>
+                            </Tooltip>
+
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={isDeleted}
+                                        onClick={() => {
+                                            if (images.length >= IMAGES_PER_NOTE_MAX) {
+                                                toast.error(t("Maximum {{count}} images per note", { count: IMAGES_PER_NOTE_MAX }));
+                                                return;
+                                            }
+                                            setIsDrawingOpen(true);
+                                        }}
+                                        className="text-secondary"
+                                    >
+                                        <Brush className="h-5 w-5" />
+                                        <span className="sr-only">{tVault("drawing.addDrawing")}</span>
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent><p>{tVault("drawing.addDrawing")}</p></TooltipContent>
                             </Tooltip>
 
                             <Popover open={isColorPickerOpen} onOpenChange={setIsColorPickerOpen}>
@@ -1576,6 +1637,15 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                     }}
                 />
             )}
+
+            <DrawingDialog
+                open={isDrawingOpen}
+                onOpenChange={setIsDrawingOpen}
+                requestCloseRef={drawingCloseRef}
+                onSaveDrawing={async (file) => {
+                    await addImageFiles([file], { throwOnError: true });
+                }}
+            />
         </>
     );
 };

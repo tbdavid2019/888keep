@@ -4,6 +4,36 @@
 
 ---
 
+## 2026-12-21
+
+### 新增（Added）
+- **Google Keep 風格「繪圖記事」與快捷圖片建立**：
+  - 新增 `DrawingDialog`（`src/components/DrawingDialog.tsx`）與 `src/lib/drawing-canvas.ts`，導入 **`perfect-freehand`** 套件實現依手寫速度與觸控筆壓感（`PointerEvent.pressure` + `getCoalescedEvents`）動態變化的鋼筆筆鋒，並提供螢光筆、橡皮擦、4 段筆刷粗細、10 色調色盤、4 種背景紙張（空白／方格／點陣／橫線）、100 步 Undo/Redo（支援 `⌘Z` / `Ctrl+Z`）、一鍵清除（可復原）、PNG 匯出與關閉未儲存確認對話框。
+  - 繪圖完成後以與現有 `image-storage.ts` 一致的 JPEG 附件格式儲存，自動相容本地端對端加密、Cloudflare R2／WebDAV／雲端硬碟同步與卡片圖片預覽。
+  - 比照 Google Keep 於首頁收合列（`InlineNoteCreator`）右側新增「新增繪圖記事」與「新增圖片記事」快捷按鈕，並同步於展開編輯列、`NoteEditor` 工具列、行動端 FAB 選單（`AddNoteOptions`）、鍵盤快捷鍵 `D` 與快捷鍵說明面板（`ShortcutsDialog`）全面整合，完整支援繁體中文與英文介面（`src/lib/vault-i18n.ts`）。
+  - 新增 `src/lib/drawing-canvas.test.ts` 單元測試涵蓋筆刷設定、歷史步數裁切、多工具路徑繪製與紙張樣式渲染。
+- **筆記路由直達（Deep Linking）**：
+  - `App.tsx` 與 `Index.tsx` 支援雙向網址同步：點擊筆記卡片即更新為 `/?note=<id>`（保留 `?tag=` 篩選條件），支援瀏覽器「上一頁」返回關閉編輯器、重新整理／貼上直連網址（`/?note=<id>` 與 `/note/<id>`）直接開啟對應筆記。
+- **AI 批次自動標籤（Batch AI Auto-Tagging）**：
+  - Worker 新增 `POST /api/ai/hashtags/batch` 端點（單次最多分類 10 篇、截取標題 160 字／內文 400 字以節省 Token，並於全數遭遇限流時回傳真實 `HTTP 429`）。
+  - 新增 `BatchAiTagDialog`（`src/components/BatchAiTagDialog.tsx`）與純本地零額度預分類器 `src/lib/local-auto-tag.ts`（搭配 `src/lib/local-auto-tag.test.ts` 單元測試）：可由左側邊欄「AI 批次標籤」、多選工具列 `SelectionActionBar` 與「AI 筆記助手」開啟；支援先以 **0 次 AI 請求** 依既有標籤與關鍵字免費歸類，再對剩餘筆記執行 AI 批次標籤（顯示預估請求數、每批 10 篇僅取前 350 字、批間冷卻 1.5 秒、嚴格限制單篇 Fallback 並於 HTTP 429 立即停止以保護免費額度）。
+
+### 優化與修復（Changed & Performance）
+- **標題與內文視覺區隔**：
+  - `NoteEditor`、`InlineNoteCreator` 與 `NoteCard`（有標題時）標題列下方加入淡雅分隔線（`border-foreground/[0.06..0.08]`）與微調間距，在亮色、暗色與所有筆記底色下皆能清楚區分標題與內文。
+- **本機快取優先 + 5 分鐘自動批次雲端同步（含關閉攔截寫入）與 R2 ETag/304 快取**：
+  - `Index.tsx` 將背景自動同步改為 **5 分鐘（`AUTO_SYNC_BATCH_MS = 300_000`）批次合併視窗**：所有讀寫先在本機 `localStorage` 與記憶體快取完成，無異動時 0 次 Cloudflare 請求；有異動則於 5 分鐘後統一合併同步一次，關閉單篇筆記不再立即打 Cloudflare。
+  - 若使用者有未同步異動卻準備關閉／重整網頁，`beforeunload` 會彈出離開確認攔截並同步強制觸發寫入，搭配 `visibilitychange`（切背景）與 `pagehide` 自動補送；主動點擊同步、`⌘⇧S`、切換空間或登出亦會立即同步。
+  - 新增 `src/lib/pending-writes.ts` 全域寫入追蹤器：確保手動同步、啟動／恢復同步、切換空間（`switchSpace`）與登出（`logout`）都會等待未落盤的本地寫入完成後再進行同步或清理快取，避免上傳或清掉過期狀態。
+  - `worker/vault.js` 與 `src/lib/cf-vault.ts` 新增 `ETag` / `If-None-Match` 條件讀取：雲端檔案未變更時回傳 `HTTP 304 Not Modified`，免除重複下載整包 `notes.json` 與解密比對；切換帳號／空間自動清空 ETag 快取。
+  - `src/lib/note-storage.ts` 新增 `saveNotesBatch()` 原子批次儲存，修正批次標籤／繪圖失敗回滾與孤兒圖片清理。
+- **大量筆記（500+ 篇）快取與點擊／渲染效能優化**：
+  - **Web 本地儲存記憶體快取**：`src/lib/note-storage.ts` 新增 `webRawCache` / `webParsedCache` / `parsedNotesCache`，消除每次 `saveNote()` / `loadNotes()` 重複對整包 `localStorage` 執行 `JSON.parse()` 與 `parseNote()`。
+  - **HTML 淨化與搜尋快取**：`src/lib/note-html-sanitizer.ts` 加入上限 1,000 筆的 `sanitizeNoteHtml` 快取；`Index.tsx` 加入 `WeakMap` 小寫搜尋字串快取與 `useDeferredValue(searchTerm)`。
+  - **消除點擊同步重排與增量掛載**：修復 `useFlipLayout`（`src/hooks/use-flip-layout.ts`）缺少依賴陣列導致每次點擊打開筆記皆重測全頁卡片位置的同步 reflow 問題（且超過 120 張卡片時跳過大量 FLIP 動畫）；`SortableNoteCard` 補上 `React.memo`（搭配 `Index.tsx` 穩定 callback reference 避免閉包過時）；`Index.tsx` 改採每批 60 張卡片漸進式渲染（搭配 `IntersectionObserver` 自動載入與手動按鈕備援）。
+
+---
+
 ## 2026-12-20
 
 ### 新增（Added）

@@ -2,6 +2,7 @@
 import React, { useMemo, useRef } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import NoteCard, { type NoteCardProps } from "@/components/NoteCard";
+import { isSameNote } from "@/lib/note-equality";
 
 interface SortableNoteCardProps extends Omit<NoteCardProps, "sortable" | "isOverlay"> {
   /** Which list the card is in (Pinned, Others, the whole grid); drops stay within it. */
@@ -56,4 +57,27 @@ const SortableNoteCard: React.FC<SortableNoteCardProps> = ({ listId, disabled, .
   );
 };
 
-export default SortableNoteCard;
+const sameSortableProps = (
+  prev: SortableNoteCardProps,
+  next: SortableNoteCardProps
+): boolean => {
+  if (next.note.reminder) return false;
+  return (
+    prev.listId === next.listId &&
+    prev.disabled === next.disabled &&
+    prev.isSelected === next.isSelected &&
+    prev.isSelectionMode === next.isSelectionMode &&
+    prev.isExiting === next.isExiting &&
+    prev.onEdit === next.onEdit &&
+    prev.onPinToggle === next.onPinToggle &&
+    prev.onArchiveToggle === next.onArchiveToggle &&
+    prev.onDelete === next.onDelete &&
+    prev.onRestore === next.onRestore &&
+    prev.onToggleListItem === next.onToggleListItem &&
+    prev.onSelect === next.onSelect &&
+    prev.onLongPress === next.onLongPress &&
+    isSameNote(prev.note, next.note)
+  );
+};
+
+export default React.memo(SortableNoteCard, sameSortableProps);

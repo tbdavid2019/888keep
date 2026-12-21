@@ -5,6 +5,7 @@
 
 import { encryptData, decryptData, clearAllData } from "@/lib/note-storage";
 import { deleteAllImages } from "@/lib/image-storage";
+import { clearSanitizeHtmlCache } from "@/lib/note-html-sanitizer";
 import { normalizeCloudMasterKeyPayload } from "@/lib/cloud-master-key";
 import { V2_KEY_FILE_NAME, clearV2State } from "@/lib/cloud-key-v2";
 import { clearKeepLocalPending, clearUnrestoredNotes } from "@/lib/cloud-sync-runner";
@@ -88,14 +89,18 @@ export const setStoredActiveUserId = (userId: string | null): void => {
     else safeRemoveStorage(ACTIVE_USER_KEY);
 };
 
+const etagFileCache = new Map<string, { etag: string; text: string }>();
+
 /**
  * Wipe local browser notes, images, tags, tombstones, and sync markers when
  * switching between users or between personal/family spaces so data never leaks
  * across spaces or shared devices.
  */
 export const clearLocalVaultCache = async (): Promise<void> => {
+    etagFileCache.clear();
     await clearAllData();
     await deleteAllImages();
+    clearSanitizeHtmlCache();
     safeRemoveStorage("custom-tags");
     safeRemoveStorage(CF_VAULT_LAST_SYNCED_KEY);
     safeRemoveStorage("cloudflare-last-sync-started-ms");
@@ -113,16 +118,35 @@ const fileEndpoint = (space: VaultSpace, fileName: string) =>
     `/api/vault/${encodeURIComponent(space)}/files/${encodeURIComponent(fileName)}`;
 
 const getFile = async (space: VaultSpace, fileName: string): Promise<{ text: string; etag: string | null } | null> => {
+    const cacheKey = `${space}:${fileName}`;
+    const cached = etagFileCache.get(cacheKey);
+    const headers: Record<string, string> = { "X-Vault-Space": space };
+    if (cached?.etag) {
+        headers["If-None-Match"] = cached.etag;
+    }
     const res = await fetch(fileEndpoint(space, fileName), {
         method: "GET",
         credentials: "same-origin",
         cache: "no-store",
-        headers: { "X-Vault-Space": space },
+        headers,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    if (res.status === 404) return null;
+    if (res.status === 304 && cached) {
+        return { text: cached.text, etag: cached.etag };
+    }
+    if (res.status === 404) {
+        etagFileCache.delete(cacheKey);
+        return null;
+    }
     if (!res.ok) throw new CfVaultHttpError(res.status);
-    return { text: await res.text(), etag: res.headers.get("etag") };
+    const text = await res.text();
+    const etag = res.headers.get("etag");
+    if (etag) {
+        etagFileCache.set(cacheKey, { etag, text });
+    } else {
+        etagFileCache.delete(cacheKey);
+    }
+    return { text, etag };
 };
 
 const putFile = async (
@@ -154,8 +178,18 @@ const putFile = async (
         body,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    if (res.status === 412) throw new CfVaultPreconditionError();
+    if (res.status === 412) {
+        etagFileCache.delete(`${space}:${fileName}`);
+        throw new CfVaultPreconditionError();
+    }
     if (!res.ok) throw new CfVaultHttpError(res.status);
+    const newEtag = res.headers.get("etag");
+    const cacheKey = `${space}:${fileName}`;
+    if (newEtag) {
+        etagFileCache.set(cacheKey, { etag: newEtag, text: body });
+    } else {
+        etagFileCache.delete(cacheKey);
+    }
 };
 
 const deleteFile = async (
@@ -182,9 +216,16 @@ const deleteFile = async (
         headers,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    if (res.status === 404) return;
-    if (res.status === 412) throw new CfVaultPreconditionError();
+    if (res.status === 404) {
+        etagFileCache.delete(`${space}:${fileName}`);
+        return;
+    }
+    if (res.status === 412) {
+        etagFileCache.delete(`${space}:${fileName}`);
+        throw new CfVaultPreconditionError();
+    }
     if (!res.ok) throw new CfVaultHttpError(res.status);
+    etagFileCache.delete(`${space}:${fileName}`);
 };
 
 const downloadNotes = async (space: VaultSpace): Promise<RemoteNotes> => {

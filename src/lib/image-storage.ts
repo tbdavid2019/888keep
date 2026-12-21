@@ -6,6 +6,7 @@ import { safeRandomUUID } from "@/lib/utils";
 import { encryptData, decryptData, encryptWithDeviceKey } from "@/lib/note-storage";
 import { isEncryptionEnabled } from "@/lib/pin";
 import { isDesktopApp } from "@/lib/platform";
+import { trackPendingWrite } from "@/lib/pending-writes";
 
 const IMAGE_DIR = "images";
 
@@ -150,6 +151,7 @@ const convertAllImages = async (encrypt: boolean): Promise<boolean> => {
 
 // Sweeps run one at a time, so a toggle during a sweep can't interleave rewrites.
 let sweepQueue: Promise<unknown> = Promise.resolve();
+let imageResetEpoch = 0;
 const serialized = <T>(fn: () => Promise<T>): Promise<T> => {
   const next = sweepQueue.then(fn, fn);
   sweepQueue = next.catch(() => undefined);
@@ -188,29 +190,38 @@ export const withImagesInPlaintext = async <T>(fn: () => Promise<T>): Promise<T>
 
 /** Compress + save an image File; returns the relative storage path stored in note.images[] */
 export const saveImage = async (file: File): Promise<string> => {
-  const compressed = await imageCompression(file, COMPRESSION_OPTIONS);
-  const id = `img_${safeRandomUUID()}`;
-  const fileName = `${IMAGE_DIR}/${id}.jpg`;
+  const startEpoch = imageResetEpoch;
+  return trackPendingWrite((async () => {
+    const compressed = await imageCompression(file, COMPRESSION_OPTIONS);
+    const id = `img_${safeRandomUUID()}`;
+    const fileName = `${IMAGE_DIR}/${id}.jpg`;
 
-  const base64 = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      // Strip the data URL prefix
-      resolve(result.split(",")[1]);
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(compressed);
-  });
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = reader.result as string;
+        // Strip the data URL prefix
+        resolve(result.split(",")[1]);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(compressed);
+    });
 
-  await Filesystem.writeFile({
-    path: fileName,
-    data: await toStoredData(base64),
-    directory: Directory.Data,
-    recursive: true,
-  });
+    const storedData = await toStoredData(base64);
+    await serialized(async () => {
+      if (imageResetEpoch !== startEpoch) {
+        throw new Error("Image storage reset aborted write");
+      }
+      await Filesystem.writeFile({
+        path: fileName,
+        data: storedData,
+        directory: Directory.Data,
+        recursive: true,
+      });
+    });
 
-  return fileName;
+    return fileName;
+  })());
 };
 
 /** Get a displayable src URI for a stored image path */
@@ -235,11 +246,14 @@ export const getImageSrc = async (path: string): Promise<string> => {
 
 /** Delete every stored image, for a reset that deletes the notes they belong to. */
 export const deleteAllImages = async (): Promise<void> => {
-  try {
-    await Filesystem.rmdir({ path: IMAGE_DIR, directory: Directory.Data, recursive: true });
-  } catch {
-    // No images stored.
-  }
+  imageResetEpoch += 1;
+  return trackPendingWrite(serialized(async () => {
+    try {
+      await Filesystem.rmdir({ path: IMAGE_DIR, directory: Directory.Data, recursive: true });
+    } catch {
+      // No images stored.
+    }
+  }));
 };
 
 /** Delete an image file from the device filesystem */
@@ -248,11 +262,13 @@ export const deleteImage = async (path: string): Promise<void> => {
     console.warn("Refusing to delete invalid image path:", path);
     return;
   }
-  try {
-    await Filesystem.deleteFile({ path, directory: Directory.Data });
-  } catch (e) {
-    console.warn("Could not delete image file:", path, e);
-  }
+  return trackPendingWrite(serialized(async () => {
+    try {
+      await Filesystem.deleteFile({ path, directory: Directory.Data });
+    } catch (e) {
+      console.warn("Could not delete image file:", path, e);
+    }
+  }));
 };
 
 /**

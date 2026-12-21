@@ -221,7 +221,10 @@ const NoteCard: React.FC<NoteCardProps> = ({
       </div>
 
       <div ref={bodyRef}>
-      <CardHeader className="pb-2 flex flex-row items-start justify-between p-4 gap-2 min-w-0 w-full max-w-full">
+      <CardHeader className={cn(
+        "flex flex-row items-start justify-between p-4 gap-2 min-w-0 w-full max-w-full",
+        note.title.trim().length > 0 ? "pb-2.5 border-b border-foreground/[0.06]" : "pb-2"
+      )}>
         <div className="flex flex-col w-full gap-2 min-w-0">
           {bannerSrc && (
             <div className="w-full h-40 overflow-hidden rounded-lg mb-2">
@@ -258,7 +261,7 @@ const NoteCard: React.FC<NoteCardProps> = ({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="px-4 pb-4 pt-0">
+      <CardContent className={cn("px-4 pb-4", note.title.trim().length > 0 ? "pt-2.5" : "pt-0")}>
         {isList && parsedItems ? (() => {
           const renderItem = (row: ChecklistDisplayRow) => {
             const item = row.item;

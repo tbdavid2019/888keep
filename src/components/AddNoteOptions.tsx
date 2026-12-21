@@ -8,12 +8,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { ListChecks, Plus, Type, X } from "lucide-react";
+import { Brush, ListChecks, Plus, Type, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useVaultLocale } from "@/lib/vault-i18n";
 
 interface AddNoteOptionsProps {
   onNewTextNote: () => void;
   onNewListNote: () => void;
+  onNewDrawingNote: () => void;
 }
 
 // M3 FAB menu items: 56px pills in the tinted container colour that rise out
@@ -28,8 +30,10 @@ const menuItemClass =
 const AddNoteOptions: React.FC<AddNoteOptionsProps> = ({
   onNewTextNote,
   onNewListNote,
+  onNewDrawingNote,
 }) => {
   const [open, setOpen] = useState(false);
+  const { tVault } = useVaultLocale();
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -74,9 +78,13 @@ const AddNoteOptions: React.FC<AddNoteOptionsProps> = ({
         // open animation is switched off; its quick fade-out on close stays.
         className="data-[state=open]:[animation:none] bg-transparent border-none shadow-none flex flex-col items-end gap-1 p-0 overflow-visible"
       >
-        <DropdownMenuItem onClick={onNewTextNote} className={cn(menuItemClass, "[animation-delay:50ms]")}>
+        <DropdownMenuItem onClick={onNewTextNote} className={cn(menuItemClass, "[animation-delay:100ms]")}>
           <Type className="h-5 w-5" aria-hidden="true" />
           {t("Text")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onNewDrawingNote} className={cn(menuItemClass, "[animation-delay:50ms]")}>
+          <Brush className="h-5 w-5" aria-hidden="true" />
+          {tVault("drawing.fabLabel")}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onNewListNote} className={menuItemClass}>
           <ListChecks className="h-5 w-5" aria-hidden="true" />

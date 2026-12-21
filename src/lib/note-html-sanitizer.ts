@@ -27,5 +27,23 @@ const NOTE_HTML_CONFIG = {
   ALLOW_DATA_ATTR: false,
 };
 
-export const sanitizeNoteHtml = (html: string): string =>
-  DOMPurify.sanitize(html, NOTE_HTML_CONFIG);
+const SANITIZE_CACHE_MAX = 1000;
+const sanitizeCache = new Map<string, string>();
+
+export const clearSanitizeHtmlCache = (): void => {
+  sanitizeCache.clear();
+};
+
+export const sanitizeNoteHtml = (html: string): string => {
+  if (!html) return "";
+  const cached = sanitizeCache.get(html);
+  if (cached !== undefined) return cached;
+
+  const clean = DOMPurify.sanitize(html, NOTE_HTML_CONFIG);
+  if (sanitizeCache.size >= SANITIZE_CACHE_MAX) {
+    const oldestKey = sanitizeCache.keys().next().value;
+    if (oldestKey !== undefined) sanitizeCache.delete(oldestKey);
+  }
+  sanitizeCache.set(html, clean);
+  return clean;
+};

@@ -1,7 +1,8 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 import React from "react";
-import { X, Pin, Archive, Trash2, Upload, Tag, RotateCcw, MoreVertical, Info } from "lucide-react";
+import { X, Pin, Archive, Trash2, Upload, Tag, RotateCcw, MoreVertical, Info, Sparkles } from "lucide-react";
 import { t } from "@/i18n";
+import { useVaultLocale } from "@/lib/vault-i18n";
 import { Button } from "@/components/ui/button";
 import NoteLabels from "@/components/NoteLabels";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ interface SelectionActionBarProps {
     availableTags: string[];
     tagStates: Record<string, boolean | "indeterminate">;
     onTagToggle: (tag: string) => void;
+    onBatchAiTag?: () => void;
 }
 
 export const SelectionActionBar: React.FC<SelectionActionBarProps> = ({
@@ -42,7 +44,9 @@ export const SelectionActionBar: React.FC<SelectionActionBarProps> = ({
     availableTags,
     tagStates,
     onTagToggle,
+    onBatchAiTag,
 }) => {
+    const { tVault } = useVaultLocale();
     const [isLabelsOpen, setIsLabelsOpen] = React.useState(false);
     const [isOverflowOpen, setIsOverflowOpen] = React.useState(false);
     const overflowRef = React.useRef<HTMLDivElement>(null);
@@ -135,6 +139,20 @@ export const SelectionActionBar: React.FC<SelectionActionBarProps> = ({
                 >
                     <Tag className="h-5 w-5" />
                 </Button>
+
+                {onBatchAiTag && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        title={tVault("batchTag.menu")}
+                        aria-label={tVault("batchTag.menu")}
+                        className="text-brand hover:text-brand/80 gap-1 px-2"
+                        onClick={onBatchAiTag}
+                    >
+                        <Sparkles className="h-4 w-4" aria-hidden="true" />
+                        <span className="hidden sm:inline text-xs font-medium">{tVault("batchTag.menu")}</span>
+                    </Button>
+                )}
 
                 <NoteLabels
                     isOpen={isLabelsOpen}

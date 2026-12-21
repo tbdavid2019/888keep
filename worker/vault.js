@@ -91,9 +91,26 @@ export const handleVaultApi = async (request, env, url) => {
     if (method === "GET" || method === "HEAD") {
         const obj = await env.VAULT.get(key);
         if (!obj || obj.customMetadata?.tombstone === "1") {
+            if (obj?.body) await obj.body.cancel().catch(() => {});
             const headers = new Headers({ "Cache-Control": "no-store" });
             setSecurityHeaders(headers);
             return new Response(null, { status: 404, headers });
+        }
+
+        const normalizeEtag = (val) => (val ? val.replace(/^W\//i, "").replace(/^"+|"+$/g, "") : "");
+        const ifNoneMatch = request.headers.get("if-none-match");
+        if (
+            ifNoneMatch &&
+            obj.httpEtag &&
+            normalizeEtag(ifNoneMatch) === normalizeEtag(obj.httpEtag)
+        ) {
+            if (obj.body) await obj.body.cancel().catch(() => {});
+            const headers = new Headers({
+                ETag: obj.httpEtag,
+                "Cache-Control": "no-store",
+            });
+            setSecurityHeaders(headers);
+            return new Response(null, { status: 304, headers });
         }
 
         // Always serve fixed application/json + nosniff (never trust stored/client Content-Type)
@@ -104,6 +121,9 @@ export const handleVaultApi = async (request, env, url) => {
             "Cache-Control": "no-store",
         });
         setSecurityHeaders(headers);
+        if (method === "HEAD" && obj.body) {
+            await obj.body.cancel().catch(() => {});
+        }
         return new Response(method === "HEAD" ? null : obj.body, {
             status: 200,
             headers,

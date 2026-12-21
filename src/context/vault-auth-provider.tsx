@@ -24,6 +24,7 @@ import {
 } from "@/lib/cf-vault";
 import { runCloudSync } from "@/lib/cloud-sync-runner";
 import { isAnyCloudSyncing } from "@/lib/cloud-sync-state";
+import { awaitPendingWrites } from "@/lib/pending-writes";
 import { vt } from "@/lib/vault-i18n";
 import { showError, showSuccess } from "@/utils/toast";
 
@@ -320,6 +321,8 @@ export const VaultAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             switchingRef.current = true;
             setIsSwitchingSpace(true);
             try {
+                // Ensure any in-flight local note writes settle before flushing or wiping local cache.
+                await awaitPendingWrites();
                 // 1. Flush current space changes to R2 before clearing local cache (unless forced for emergency access).
                 if (cloudVaultEnabled && !options?.force) {
                     const flush = await runDirectSpaceSync(activeSpace, user.id, handleSessionExpired);
@@ -389,6 +392,8 @@ export const VaultAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 showError(vt("sync.busyLogout"));
                 return;
             }
+            // Wait for any in-flight local note writes before flushing or wiping storage.
+            await awaitPendingWrites();
             if (!options?.force && cloudVaultEnabled && user) {
                 try {
                     const flush = await runDirectSpaceSync(activeSpace, user.id, handleSessionExpired);

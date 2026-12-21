@@ -1,9 +1,10 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, lazy, Suspense } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useDeferredValue, lazy, Suspense } from "react";
 import { readsRightToLeft, t } from "@/i18n";
 import { Note } from "@/types/note";
-import { loadNotes, saveNote as localSaveNote, deleteNote as localDeleteNote, getLegacyWebNotes, migrateWebNotes, isWebReadFailed } from "@/lib/note-storage";
-import { deleteImage } from "@/lib/image-storage";
+import { loadNotes, saveNote as localSaveNote, saveNotesBatch as localSaveNotesBatch, deleteNote as localDeleteNote, getLegacyWebNotes, migrateWebNotes, isWebReadFailed } from "@/lib/note-storage";
+import { awaitPendingWrites, hasPendingWrites, trackPendingWrite } from "@/lib/pending-writes";
+import { deleteImage, saveImage } from "@/lib/image-storage";
 import { Capacitor } from "@capacitor/core";
 import { hasNativeStorage } from "@/lib/platform";
 import NoteCard from "@/components/NoteCard";
@@ -33,7 +34,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn, safeRandomUUID } from "@/lib/utils";
 import { Menu, Lightbulb, Settings, ShieldCheck } from "lucide-react";
 import { getRuntimeConfig } from "@/lib/runtime-config";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import DesktopSidebar from "@/components/DesktopSidebar";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { readCustomTags } from "@/lib/custom-tags";
@@ -67,6 +68,8 @@ import LaunchCard from "@/components/LaunchCard";
 const loadSettingsDialog = () => import("@/components/SettingsDialog");
 const SettingsDialog = lazy(loadSettingsDialog);
 const NoteEditor = lazy(() => import("@/components/NoteEditor"));
+const DrawingDialog = lazy(() => import("@/components/DrawingDialog"));
+const BatchAiTagDialog = lazy(() => import("@/components/BatchAiTagDialog"));
 const InlineNoteCreator = lazy(() =>
   import("@/components/InlineNoteCreator").then((m) => ({ default: m.InlineNoteCreator }))
 );
@@ -84,6 +87,23 @@ const downloadNotesZip = async (notesToExport: Note[]): Promise<boolean> => {
 };
 
 const BIN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const VISIBLE_BATCH_SIZE = 60;
+const AUTO_SYNC_BATCH_MS = 5 * 60 * 1000; // Batch local edits and sync to cloud every 5 minutes
+
+// Cached lowercased search strings per immutable Note object, GC'd automatically.
+const noteSearchCache = new WeakMap<Note, { title: string; content: string; tags: string[] }>();
+const getSearchableNote = (note: Note) => {
+  let cached = noteSearchCache.get(note);
+  if (!cached) {
+    cached = {
+      title: note.title.toLowerCase(),
+      content: note.content.toLowerCase(),
+      tags: note.tags.map((tag) => tag.toLowerCase()),
+    };
+    noteSearchCache.set(note, cached);
+  }
+  return cached;
+};
 
 // Mid-drag, the grid is really reordered and useFlipLayout animates it
 // (use-note-reorder.ts), so dnd-kit mustn't also shift the cards.
@@ -98,6 +118,7 @@ const Index = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [dbUnavailable, setDbUnavailable] = useState(false);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const noteEditorCloseRef = useRef<(() => boolean) | null>(null);
   // M3 container transform: a note opened from its card grows out of it and
   // shrinks back into it on close (lib/container-transform.ts).
   const [containerTransform] = useState(() => new NoteContainerTransform());
@@ -108,7 +129,12 @@ const Index = () => {
   // the database, so an open editor can pick up a newer version of its note.
   const [reloadedNotes, setReloadedNotes] = useState<Note[]>();
   const [searchTerm, setSearchTerm] = useState("");
-  const [searchParams] = useSearchParams();
+  const routeParams = useParams<{ noteId?: string }>();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const routeNoteId = routeParams.noteId || searchParams.get("note");
+  const urlOpenedNoteIdRef = useRef<string | null>(null);
+  const prevRouteNoteIdRef = useRef<string | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(searchParams.get("tag"));
   const isMobile = useIsMobile();
   // Keeps a draft in progress on screen if the window shrinks to mobile width.
@@ -121,6 +147,7 @@ const Index = () => {
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isEditLabelsOpen, setIsEditLabelsOpen] = useState(false);
+  const [isBatchAiTagOpen, setIsBatchAiTagOpen] = useState(false);
   const [selectedNoteIds, setSelectedNoteIds] = useState<Set<string>>(new Set());
   const [exitingNoteIds, setExitingNoteIds] = useState<Set<string>>(new Set());
   const [isFileInfoOpen, setIsFileInfoOpen] = useState(false);
@@ -251,9 +278,8 @@ const Index = () => {
   // Auto-Sync Logic
   const autoSyncTimerRef = useRef<NodeJS.Timeout | null>(null);
   const hasInitialSynced = useRef(false);
-  // DB writes started by saveNote/deleteNote that haven't settled yet. Lets the
-  // editor-close sync wait for the editor's final save before uploading.
-  const pendingWritesRef = useRef<Set<Promise<unknown>>>(new Set());
+  const hasPendingCloudSyncRef = useRef(false);
+  const dirtyGenRef = useRef(0);
 
   // Pull the notes list back from the database, which is the source of truth.
   //
@@ -279,56 +305,180 @@ const Index = () => {
     }
   }, []);
 
+  const activeServiceId = activeService?.id ?? null;
+  const activeServiceIdRef = useRef<string | null>(activeServiceId);
+  const activeServiceEpochRef = useRef(0);
+  const isActiveServiceSyncingRef = useRef(false);
+  useLayoutEffect(() => {
+    if (activeServiceIdRef.current !== activeServiceId) {
+      activeServiceEpochRef.current += 1;
+      activeServiceIdRef.current = activeServiceId;
+    }
+    isActiveServiceSyncingRef.current = Boolean(activeService?.isSyncing);
+  }, [activeServiceId, activeService?.isSyncing]);
+  const autoSyncInFlightRef = useRef(false);
+
   // Resolves true if a sync was attempted, false if it was skipped.
   const performAutoSync = useCallback(async (): Promise<boolean> => {
-    if (!activeService) return false;
-    if (activeService.isSyncing) return false;
-    if (
-      activeService.name === "Google Drive" &&
-      (isGoogleDriveAuthBusy() || isGoogleDriveScopeBlocked())
-    ) {
-      console.log("Auto-sync: skipping Google Drive (auth in progress or scope blocked)");
-      return false;
-    }
-    console.log("Auto-sync: performAutoSync started for", activeService.name);
+    if (!activeService || autoSyncInFlightRef.current || activeService.isSyncing) return false;
+    const targetServiceEpoch = activeServiceEpochRef.current;
+    autoSyncInFlightRef.current = true;
     try {
-      const syncResult = await activeService.sync(undefined, undefined, undefined, true);
-      console.log("Auto-sync: result", syncResult);
-      if (syncResult && syncResult.status === "success") {
-        const loadedNotes = await loadNotes();
-        setNotes(loadedNotes);
-        // Silently succeeded
-      } else if (syncResult && syncResult.status === "conflict") {
-        window.dispatchEvent(new CustomEvent("open-sync-conflict", {
-          detail: {
-            service: activeService.id,
-            payload: syncResult.cloudPayload,
-            reason: syncResult.reason
-          }
-        }));
-        setIsSettingsOpen(true);
+      // Wait for any in-flight local writes across the app (save/delete/image/batch tag)
+      // before reading state for cloud sync, so startup/resume/manual sync never
+      // uploads stale data.
+      await awaitPendingWrites();
+      // Abort if the provider was disconnected/reconnected or another sync began while awaiting writes.
+      if (activeServiceEpochRef.current !== targetServiceEpoch || isActiveServiceSyncingRef.current) {
+        return false;
       }
-    } catch (error) {
-      console.error("Auto-sync failed", error);
+      if (
+        activeService.name === "Google Drive" &&
+        (isGoogleDriveAuthBusy() || isGoogleDriveScopeBlocked())
+      ) {
+        console.log("Auto-sync: skipping Google Drive (auth in progress or scope blocked)");
+        return false;
+      }
+      if (autoSyncTimerRef.current) {
+        clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
+      const syncDirtyGen = dirtyGenRef.current;
+      console.log("Auto-sync: performAutoSync started for", activeService.name);
+      try {
+        const syncResult = await activeService.sync(undefined, undefined, undefined, true);
+        if (activeServiceEpochRef.current !== targetServiceEpoch) {
+          return false;
+        }
+        console.log("Auto-sync: result", syncResult);
+        if (syncResult && syncResult.status === "success") {
+          if (dirtyGenRef.current === syncDirtyGen) {
+            hasPendingCloudSyncRef.current = false;
+          }
+          const loadedNotes = await loadNotes();
+          setNotes(loadedNotes);
+          // Silently succeeded
+        } else if (syncResult && syncResult.status === "conflict") {
+          window.dispatchEvent(new CustomEvent("open-sync-conflict", {
+            detail: {
+              service: activeService.id,
+              payload: syncResult.cloudPayload,
+              reason: syncResult.reason
+            }
+          }));
+          setIsSettingsOpen(true);
+        }
+      } catch (error) {
+        console.error("Auto-sync failed", error);
+      }
+      return true;
+    } finally {
+      autoSyncInFlightRef.current = false;
     }
-    return true;
   }, [activeService]);
 
+  const performAutoSyncRef = useRef(performAutoSync);
+  useEffect(() => { performAutoSyncRef.current = performAutoSync; });
+
   const triggerEditAutoSync = useCallback(() => {
+    dirtyGenRef.current += 1;
+    hasPendingCloudSyncRef.current = true;
     if (!activeService) return;
-    if (autoSyncTimerRef.current) {
-      clearTimeout(autoSyncTimerRef.current);
-    }
+    // Batch local writes into a single 5-minute cloud sync window from the
+    // first dirty edit so continuous edits never spam Cloudflare R2/D1.
+    if (autoSyncTimerRef.current) return;
     autoSyncTimerRef.current = setTimeout(() => {
       // Null once fired, so a non-null ref always means "an edit is waiting to sync".
       autoSyncTimerRef.current = null;
-      performAutoSync();
-    }, 30000); // 30 seconds
-  }, [activeService, performAutoSync]);
+      void performAutoSyncRef.current();
+    }, AUTO_SYNC_BATCH_MS);
+  }, [activeService]);
 
-  // Clear pending edit auto-sync timer on unmount (e.g. when switching space or signing out)
+  const triggerEditAutoSyncRef = useRef(triggerEditAutoSync);
+  useEffect(() => { triggerEditAutoSyncRef.current = triggerEditAutoSync; });
+
+  // Clear pending 5-min timer only if a sync actually succeeded without new
+  // dirty edits in the meantime; otherwise keep/re-arm retry scheduling.
+  const prevSyncingRef = useRef(false);
+  const syncStartDirtyGenRef = useRef(0);
+  const syncStartLastSyncedRef = useRef<string | null>(null);
   useEffect(() => {
+    const syncing = Boolean(activeService?.isSyncing);
+    const currentLastSynced = activeService?.lastSynced ?? null;
+    if (syncing && !prevSyncingRef.current) {
+      syncStartDirtyGenRef.current = dirtyGenRef.current;
+      syncStartLastSyncedRef.current = currentLastSynced;
+    } else if (!syncing && prevSyncingRef.current) {
+      const syncSucceeded = Boolean(
+        currentLastSynced && currentLastSynced !== syncStartLastSyncedRef.current
+      );
+      if (syncSucceeded && dirtyGenRef.current === syncStartDirtyGenRef.current) {
+        hasPendingCloudSyncRef.current = false;
+        if (autoSyncTimerRef.current) {
+          clearTimeout(autoSyncTimerRef.current);
+          autoSyncTimerRef.current = null;
+        }
+      } else if (hasPendingCloudSyncRef.current && !autoSyncTimerRef.current) {
+        triggerEditAutoSyncRef.current();
+      }
+    }
+    prevSyncingRef.current = syncing;
+  }, [activeService?.isSyncing, activeService?.lastSynced]);
+
+  const flushIfPendingRef = useRef<() => void>(() => {});
+
+  // Cancel any pending countdown whenever the active cloud provider changes or disconnects,
+  // and re-arm on the newly active provider if dirty local changes still exist.
+  useEffect(() => {
+    if (!activeServiceId) {
+      if (autoSyncTimerRef.current) {
+        clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
+      return;
+    }
+    if (hasPendingCloudSyncRef.current && !autoSyncTimerRef.current) {
+      triggerEditAutoSyncRef.current();
+    }
     return () => {
+      if (autoSyncTimerRef.current) {
+        clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
+    };
+  }, [activeServiceId]);
+
+  // Flush pending batched edits on tab hide/leave and re-arm if returning visible
+  // with unsynced changes still pending. Keep empty deps so unrelated renders
+  // never tear down and restart the 5-minute batch timer.
+  useEffect(() => {
+    const flushIfPending = () => {
+      if (!hasPendingCloudSyncRef.current && !autoSyncTimerRef.current && !hasPendingWrites()) {
+        return;
+      }
+      if (autoSyncTimerRef.current) {
+        clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
+      void performAutoSyncRef.current().then(() => {
+        if (hasPendingCloudSyncRef.current && !autoSyncTimerRef.current && document.visibilityState !== "hidden") {
+          triggerEditAutoSyncRef.current();
+        }
+      });
+    };
+    flushIfPendingRef.current = flushIfPending;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushIfPending();
+      } else if (hasPendingCloudSyncRef.current && !autoSyncTimerRef.current && !isActiveServiceSyncingRef.current) {
+        triggerEditAutoSyncRef.current();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", flushIfPending);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", flushIfPending);
       if (autoSyncTimerRef.current) {
         clearTimeout(autoSyncTimerRef.current);
         autoSyncTimerRef.current = null;
@@ -359,24 +509,28 @@ const Index = () => {
     );
   };
 
-  const persistNote = async (note: Note) => {
+  const showSaveError = (error: unknown) => {
+    console.error("Failed to save note:", error);
+    if (error instanceof Error && error.message.includes("Browser storage is full")) {
+      showError(t("Storage is full. Your change was not saved."), {
+        action: {
+          label: t("Export All"),
+          onClick: () => handleExportAllNotes()
+        },
+        duration: 10000
+      });
+    } else {
+      showError(t("Failed to save note. Your change was not persisted."));
+    }
+  };
+
+  const persistNote = async (note: Note, opts?: { rethrow?: boolean }) => {
     try {
       const wasTrimmed = await localSaveNote(note);
       triggerEditAutoSync();
       return wasTrimmed;
     } catch (error) {
-      console.error("Failed to save note:", error);
-      if (error instanceof Error && error.message.includes("Browser storage is full")) {
-        showError(t("Storage is full. Your change was not saved."), {
-          action: {
-            label: t("Export All"),
-            onClick: () => handleExportAllNotes()
-          },
-          duration: 10000
-        });
-      } else {
-        showError(t("Failed to save note. Your change was not persisted."));
-      }
+      showSaveError(error);
       // Revert: reload notes from truth to undo optimistic UI
       try {
         const truthNotes = await loadNotes();
@@ -385,6 +539,7 @@ const Index = () => {
         // DB is unavailable
         setDbUnavailable(true);
       }
+      if (opts?.rethrow) throw error;
     }
   };
 
@@ -409,36 +564,101 @@ const Index = () => {
   };
 
   // Tracks the whole wrapper (write + triggerEditAutoSync), so once it settles
-  // the 30s timer is already armed for that change.
-  const trackWrite = <T,>(write: Promise<T>): Promise<T> => {
-    const pending = pendingWritesRef.current;
-    pending.add(write);
-    const settle = () => { pending.delete(write); };
-    write.then(settle, settle);
-    return write;
-  };
+  // the 5-minute batch timer is already armed for that change.
+  const trackWrite = useCallback(<T,>(write: Promise<T>): Promise<T> => trackPendingWrite(write), []);
 
-  const saveNote = (note: Note) => trackWrite(persistNote(note));
+  const saveNote = (note: Note, opts?: { rethrow?: boolean }) => trackWrite(persistNote(note, opts));
   const deleteNote = (id: string) => trackWrite(persistDelete(id));
 
-  // Sync as soon as the editor closes (done, delete or archive), instead of
-  // waiting out the 30s timer. Only when there's something to send: the timer
-  // being armed means an edit hasn't synced yet, so just opening a note to read
-  // it and closing it costs no network round-trip.
+  const syncUrlToNote = useCallback((noteId: string | null, replace = false) => {
+    if (noteId) {
+      if (routeParams.noteId) {
+        const params = new URLSearchParams(searchParams);
+        params.set("note", noteId);
+        navigate(`/?${params.toString()}`, { replace });
+      } else {
+        setSearchParams((prev) => {
+          if (prev.get("note") === noteId) return prev;
+          const next = new URLSearchParams(prev);
+          next.set("note", noteId);
+          return next;
+        }, { replace });
+      }
+      return;
+    }
+
+    if (routeParams.noteId) {
+      const tag = searchParams.get("tag");
+      navigate(tag ? `/?tag=${encodeURIComponent(tag)}` : "/", { replace: true });
+    } else if (searchParams.has("note")) {
+      setSearchParams((prev) => {
+        if (!prev.has("note")) return prev;
+        const next = new URLSearchParams(prev);
+        next.delete("note");
+        return next;
+      }, { replace });
+    }
+  }, [routeParams.noteId, searchParams, navigate, setSearchParams]);
+
+  // Sync URL -> NoteEditor (supports direct deep links /?note=<id>, /note/<id>, and Browser Back)
+  useEffect(() => {
+    if (isLoading || !notesLoadedRef.current) return;
+
+    const prevRouteNoteId = prevRouteNoteIdRef.current;
+    prevRouteNoteIdRef.current = routeNoteId;
+
+    if (routeNoteId) {
+      if (isEditorOpen && editingNote?.id === routeNoteId) return;
+      const targetNote = notes.find((n) => n.id === routeNoteId);
+      if (targetNote) {
+        urlOpenedNoteIdRef.current = targetNote.id;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs route noteId deep link into editor state
+        setEditorMorph(false);
+        setEditingNote(targetNote);
+        setShouldAutoFocus(false);
+        setIsEditorOpen(true);
+      } else {
+        showError(tVault("notes.notFound"));
+        syncUrlToNote(null, true);
+      }
+      return;
+    }
+
+    if (prevRouteNoteId && isEditorOpen && urlOpenedNoteIdRef.current) {
+      if (noteEditorCloseRef.current) {
+        const closed = noteEditorCloseRef.current();
+        if (!closed) {
+          // An inner modal (e.g. DrawingDialog with unsaved strokes) intercepted
+          // the close: keep the note URL in sync so the note stays open.
+          syncUrlToNote(urlOpenedNoteIdRef.current, false);
+          return;
+        }
+        urlOpenedNoteIdRef.current = null;
+      } else {
+        urlOpenedNoteIdRef.current = null;
+        if (editorMorph) containerTransform.beginClose();
+        setIsEditorOpen(false);
+      }
+    }
+  }, [routeNoteId, isLoading, notes, isEditorOpen, editingNote?.id, editorMorph, containerTransform, syncUrlToNote, tVault]);
+
+  useEffect(() => {
+    const onOpenBatchTags = () => {
+      if (aiEnabled) setIsBatchAiTagOpen(true);
+    };
+    window.addEventListener("888keep-open-batch-tags", onOpenBatchTags);
+    return () => window.removeEventListener("888keep-open-batch-tags", onOpenBatchTags);
+  }, [aiEnabled]);
+
+  // Local edits stay in local cache on close and sync in a 5-minute batch
+  // (or on manual Sync / space switch / tab hide / beforeunload flush) so opening
+  // & closing notes doesn't fire a Cloudflare R2/D1 round-trip per note.
   const handleEditorClose = async () => {
+    urlOpenedNoteIdRef.current = null;
+    syncUrlToNote(null, true);
     if (editorMorph) containerTransform.beginClose();
     setIsEditorOpen(false);
-    // NoteEditor calls onSave()/onDelete() and then onClose() in the same tick
-    // without awaiting, so the final save may still be writing. Uploading now
-    // would miss it.
-    await Promise.allSettled([...pendingWritesRef.current]);
-    if (!autoSyncTimerRef.current) return;
-    clearTimeout(autoSyncTimerRef.current);
-    autoSyncTimerRef.current = null;
-    const attempted = await performAutoSync();
-    // Skipped (a sync already running, or Drive auth busy): keep the 30s backstop
-    // so the change isn't stranded until the next launch/resume.
-    if (!attempted) triggerEditAutoSync();
+    await awaitPendingWrites();
   };
 
   // Auto-sync on App Launch, once the local notes are on screen: starting it
@@ -471,7 +691,8 @@ const Index = () => {
 
   // Reload on App Resume, then auto-sync if a cloud service is connected.
   //
-  // The reload is deliberately NOT gated on `activeService`. It used to be, and
+  // When a background reload updates `notes`, wait for any pending 5-minute
+  // sync or local writes; NoteEditor takes over a newer stored version cleanly.
   // that was the bug: with no cloud provider connected nothing ever re-read the
   // database, so ticking a checkbox in a widget left the app showing the old
   // content, and the next in-app edit wrote that stale copy back over it — the
@@ -499,21 +720,21 @@ const Index = () => {
     };
   }, [activeService, performAutoSync, refreshNotesFromDb]);
 
-  // Warn before closing the tab/window if a cloud provider is connected and an
-  // edit hasn't made it out yet — otherwise closing right after an edit can
-  // silently drop it before the 30s debounce timer (or an in-flight upload)
-  // gets to run. Native builds don't get "closed" this way, so skip there; nor
-  // does the desktop app, where a "Leave site?" prompt on closing would be odd.
+  // Warn before closing the web tab/window if a cloud provider is connected and
+  // an edit hasn't made it out yet (while starting an immediate flush). Native
+  // and desktop builds don't prompt on close.
   useEffect(() => {
     if (hasNativeStorage()) return;
     if (!activeService) return;
 
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       const hasUnsyncedEdits =
+        hasPendingCloudSyncRef.current ||
         autoSyncTimerRef.current !== null ||
         activeService.isSyncing ||
-        pendingWritesRef.current.size > 0;
+        hasPendingWrites();
       if (!hasUnsyncedEdits) return;
+      flushIfPendingRef.current();
       event.preventDefault();
       event.returnValue = "";
     };
@@ -704,7 +925,7 @@ const Index = () => {
     };
   }, [isEditLabelsOpen, isSheetOpen, selectedNoteIds]);
 
-  const handleSaveNote = async (noteToSave: Note): Promise<boolean> => {
+  const handleSaveNote = async (noteToSave: Note, opts?: { rethrow?: boolean }): Promise<boolean> => {
     // `!isLoading` matters: during the initial open `notes` is [] but unread, and a user
     // fast enough to create a note in that window would otherwise trip the first-run branch.
     if (!isLoading && notes.length === 0 && !localStorage.getItem('has_seen_early_access_dialog_v1')) {
@@ -745,12 +966,19 @@ const Index = () => {
     // Write to DB. Returns whether note-limits.ts trimmed the content, so
     // callers (e.g. the MCP bridge) can report that back instead of it
     // being silently invisible outside the Settings-import toast path.
-    return await saveNote(noteToSave);
+    const trimmed = await saveNote(noteToSave, opts);
+    if (isEditorOpen && editingNote?.id === noteToSave.id && !routeNoteId) {
+      urlOpenedNoteIdRef.current = noteToSave.id;
+      syncUrlToNote(noteToSave.id, true);
+    }
+    return Boolean(trimmed);
   };
 
   const handleEditNote = (note: Note) => {
     // Enter also drops a note being moved with the keyboard; that isn't an open.
     if (reorder.isDraggingRef.current) return;
+    urlOpenedNoteIdRef.current = note.id;
+    syncUrlToNote(note.id, false);
     setEditorMorph(containerTransform.beginOpen(note.id));
     setEditingNote(note);
     setShouldAutoFocus(false);
@@ -947,43 +1175,45 @@ const Index = () => {
     return Array.from(new Set([...noteTags, ...customTags])).sort();
   }, [notes, customTags]);
 
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+
   const filteredNotes = useMemo(() => {
     const isArchiveView = selectedTag === "archive";
     const compare = compareNotes(sortMode);
-    const lowerCaseSearchTerm = searchTerm.toLowerCase();
+    const lowerCaseSearchTerm = deferredSearchTerm.toLowerCase();
+    const hasSearch = lowerCaseSearchTerm.length > 0;
 
     return notes
       .filter((note) => {
         // Bin View
         if (selectedTag === "bin") {
-          return note.isDeleted && (
-            note.title.toLowerCase().includes(lowerCaseSearchTerm) ||
-            note.content.toLowerCase().includes(lowerCaseSearchTerm)
-          );
+          if (!note.isDeleted) return false;
+          if (!hasSearch) return true;
+          const s = getSearchableNote(note);
+          return s.title.includes(lowerCaseSearchTerm) || s.content.includes(lowerCaseSearchTerm);
         }
 
         // Hide deleted notes in other views
         if (note.isDeleted) return false;
 
-        const matchesSearch =
-          note.title.toLowerCase().includes(lowerCaseSearchTerm) ||
-          note.tags.some((tag) => tag.toLowerCase().includes(lowerCaseSearchTerm)) ||
-          note.content.toLowerCase().includes(lowerCaseSearchTerm);
+        if (isArchiveView && !note.isArchived) return false;
+        if (!isArchiveView && note.isArchived) return false;
+        if (!isArchiveView && selectedTag && !note.tags.includes(selectedTag)) return false;
 
-        if (isArchiveView) {
-          return note.isArchived && matchesSearch;
-        }
-
-        const matchesTag = selectedTag ? note.tags.includes(selectedTag) : true;
-        // Hide archived notes in main view and tag views
-        return !note.isArchived && matchesSearch && matchesTag;
+        if (!hasSearch) return true;
+        const s = getSearchableNote(note);
+        return (
+          s.title.includes(lowerCaseSearchTerm) ||
+          s.tags.some((tag) => tag.includes(lowerCaseSearchTerm)) ||
+          s.content.includes(lowerCaseSearchTerm)
+        );
       })
       .sort((a, b) => {
         if (a.isPinned && !b.isPinned) return -1;
         if (!a.isPinned && b.isPinned) return 1;
         return compare(a, b);
       });
-  }, [notes, searchTerm, selectedTag, sortMode]);
+  }, [notes, deferredSearchTerm, selectedTag, sortMode]);
 
   const { pinnedNotes, otherNotes } = useMemo(() => {
     const pinned: Note[] = [];
@@ -1006,6 +1236,37 @@ const Index = () => {
   const notesRef = useRef(notes);
   useEffect(() => { notesRef.current = notes; }, [notes]);
   const getNote = useCallback((id: string) => notesRef.current.find((n) => n.id === id), []);
+
+  const handleApplyBatchTags = useCallback(async (updates: { noteId: string; tags: string[] }[]) => {
+    if (updates.length === 0) return;
+    const now = Date.now();
+    const updateMap = new Map(updates.map((u) => [u.noteId, u.tags]));
+    const updatedNotes: Note[] = [];
+
+    for (const note of notesRef.current) {
+      const nextTags = updateMap.get(note.id);
+      if (!nextTags) continue;
+      updatedNotes.push({ ...note, tags: nextTags, updatedAt: now });
+    }
+    if (updatedNotes.length === 0) return;
+
+    try {
+      await trackWrite(localSaveNotesBatch(updatedNotes));
+    } catch (error) {
+      // Reconcile state from truth once all writes finish/fail
+      try {
+        const truthNotes = await loadNotes();
+        setNotes(truthNotes);
+      } catch {
+        setDbUnavailable(true);
+      }
+      throw error;
+    }
+
+    const updatedById = new Map(updatedNotes.map((n) => [n.id, n]));
+    setNotes((prev) => prev.map((note) => updatedById.get(note.id) ?? note));
+    triggerEditAutoSyncRef.current();
+  }, [trackWrite]);
   const selectedIdsRef = useRef(selectedNoteIds);
   useEffect(() => { selectedIdsRef.current = selectedNoteIds; }, [selectedNoteIds]);
   const isNoteSelected = useCallback((id: string) => selectedIdsRef.current.has(id), []);
@@ -1044,6 +1305,49 @@ const Index = () => {
   const allOrdered = reorder.orderFor("all", filteredNotes);
   const draggedNote = reorder.activeId ? notes.find((n) => n.id === reorder.activeId) : undefined;
 
+  // Progressive batch rendering: mount cards in batches of 60 so 500+ notes
+  // never choke DOM layout, dnd-kit hooks, or click responsiveness.
+  const filterKey = `${selectedTag ?? ""}|${deferredSearchTerm}|${sortMode}`;
+  const [visibleBatch, setVisibleBatch] = useState<{ key: string; limit: number }>({
+    key: filterKey,
+    limit: VISIBLE_BATCH_SIZE,
+  });
+  const effectiveLimit = visibleBatch.key === filterKey ? visibleBatch.limit : VISIBLE_BATCH_SIZE;
+
+  const pinnedVisible = showPinnedSections ? pinnedOrdered.slice(0, effectiveLimit) : [];
+  const otherVisible = showPinnedSections
+    ? otherOrdered.slice(0, Math.max(0, effectiveLimit - pinnedVisible.length))
+    : [];
+  const allVisible = !showPinnedSections ? allOrdered.slice(0, effectiveLimit) : [];
+  const renderedCount = showPinnedSections
+    ? pinnedVisible.length + otherVisible.length
+    : allVisible.length;
+  const remainingNotesCount = Math.max(0, filteredNotes.length - renderedCount);
+
+  const loadMoreNotes = useCallback(() => {
+    setVisibleBatch((prev) => ({
+      key: filterKey,
+      limit: (prev.key === filterKey ? prev.limit : VISIBLE_BATCH_SIZE) + VISIBLE_BATCH_SIZE,
+    }));
+  }, [filterKey]);
+
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (remainingNotesCount <= 0 || isLoading) return;
+    const node = loadMoreSentinelRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          loadMoreNotes();
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [remainingNotesCount, isLoading, loadMoreNotes]);
+
   // The editor dialog mounts in the same commit that opens it, so its final
   // rect is measurable here, before the first paint.
   useLayoutEffect(() => {
@@ -1057,9 +1361,9 @@ const Index = () => {
   const otherGridRef = useRef<HTMLDivElement>(null);
   const allGridRef = useRef<HTMLDivElement>(null);
   const layoutKey = (list: Note[]) => viewMode + "|" + list.map((n) => n.id).join(",");
-  useFlipLayout(pinnedGridRef, layoutKey(pinnedOrdered));
-  useFlipLayout(otherGridRef, layoutKey(otherOrdered));
-  useFlipLayout(allGridRef, layoutKey(allOrdered));
+  useFlipLayout(pinnedGridRef, layoutKey(pinnedVisible));
+  useFlipLayout(otherGridRef, layoutKey(otherVisible));
+  useFlipLayout(allGridRef, layoutKey(allVisible));
 
   const handleNewTextNote = () => {
     const newNoteSkeleton: Note = {
@@ -1105,6 +1409,44 @@ const Index = () => {
     containerTransform.reset();
     setEditorMorph(false);
     setEditingNote(newNoteSkeleton);
+    setShouldAutoFocus(true);
+    setIsEditorOpen(true);
+  };
+
+  const [isDrawingCreatorOpen, setIsDrawingCreatorOpen] = useState(false);
+
+  const handleNewDrawingNote = () => {
+    setIsDrawingCreatorOpen(true);
+  };
+
+  const handleSaveDrawingFromCreator = async (file: File) => {
+    const imgPath = await saveImage(file);
+    const now = Date.now();
+    const defaultTags =
+      selectedTag && selectedTag !== "bin" && selectedTag !== "archive" ? [selectedTag] : [];
+    const newNote: Note = {
+      id: safeRandomUUID(),
+      title: "",
+      content: "",
+      type: "text",
+      images: [imgPath],
+      tags: defaultTags,
+      isPinned: false,
+      isArchived: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    try {
+      await handleSaveNote(newNote, { rethrow: true });
+    } catch (err) {
+      await deleteImage(imgPath).catch(() => {});
+      throw err;
+    }
+    urlOpenedNoteIdRef.current = newNote.id;
+    syncUrlToNote(newNote.id, true);
+    containerTransform.reset();
+    setEditorMorph(false);
+    setEditingNote(newNote);
     setShouldAutoFocus(true);
     setIsEditorOpen(true);
   };
@@ -1162,6 +1504,36 @@ const Index = () => {
       return next;
     });
   };
+
+  const cardHandlersRef = useRef({
+    onEdit: handleEditNote,
+    onPinToggle: handlePinToggle,
+    onArchiveToggle: handleArchiveToggle,
+    onDelete: handleDeleteNote,
+    onRestore: handleRestoreNote,
+    onToggleListItem: handleToggleListItem,
+    onSelect: handleSelectNote,
+  });
+  useEffect(() => {
+    cardHandlersRef.current = {
+      onEdit: handleEditNote,
+      onPinToggle: handlePinToggle,
+      onArchiveToggle: handleArchiveToggle,
+      onDelete: handleDeleteNote,
+      onRestore: handleRestoreNote,
+      onToggleListItem: handleToggleListItem,
+      onSelect: handleSelectNote,
+    };
+  });
+  const stableCardHandlers = useMemo(() => ({
+    onEdit: (note: Note) => cardHandlersRef.current.onEdit(note),
+    onPinToggle: (id: string) => { void cardHandlersRef.current.onPinToggle(id); },
+    onArchiveToggle: (id: string) => { void cardHandlersRef.current.onArchiveToggle(id); },
+    onDelete: (id: string) => { void cardHandlersRef.current.onDelete(id); },
+    onRestore: (id: string) => { void cardHandlersRef.current.onRestore(id); },
+    onToggleListItem: (noteId: string, itemId: string) => { void cardHandlersRef.current.onToggleListItem(noteId, itemId); },
+    onSelect: (id: string, selected: boolean) => cardHandlersRef.current.onSelect(id, selected),
+  }), []);
 
   const handleClearSelection = () => {
     setSelectedNoteIds(new Set());
@@ -1523,6 +1895,9 @@ const Index = () => {
       } else if (key === "l") {
         e.preventDefault();
         handleNewListNote();
+      } else if (key === "d") {
+        e.preventDefault();
+        handleNewDrawingNote();
       } else if (key === "v") {
         e.preventDefault();
         setViewMode((prev) => (prev === "grid" ? "list" : "grid"));
@@ -1783,7 +2158,7 @@ const Index = () => {
         {(!isMobile || isInlineCreatorExpanded) && !isLoading && selectedTag !== "bin" && selectedTag !== "archive" && !searchTerm && (
           <Suspense fallback={null}>
             <InlineNoteCreator
-              onSaveNote={handleSaveNote}
+              onSaveNote={(note) => handleSaveNote(note, { rethrow: true })}
               availableTags={uniqueTags}
               defaultTag={selectedTag && selectedTag !== "bin" && selectedTag !== "archive" ? selectedTag : undefined}
               onCreateTag={handleCreateTag}
@@ -1838,23 +2213,23 @@ const Index = () => {
                     columnGap: isMobile ? "0.5rem" : "1rem",
                   } : undefined}
                 >
-                  <SortableContext items={pinnedOrdered.map((n) => n.id)} strategy={noSortingTransforms}>
-                  {pinnedOrdered.map((note) => (
+                  <SortableContext items={pinnedVisible.map((n) => n.id)} strategy={noSortingTransforms}>
+                  {pinnedVisible.map((note) => (
                     <SortableNoteCard
                       key={note.id}
                       listId="pinned"
                       disabled={!canReorder}
                       onLongPress={canReorder ? reorder.handleLongPress : undefined}
                       note={note}
-                      onEdit={handleEditNote}
-                      onPinToggle={handlePinToggle}
-                      onArchiveToggle={handleArchiveToggle}
-                      onDelete={handleDeleteNote}
-                      onRestore={handleRestoreNote}
-                      onToggleListItem={handleToggleListItem}
+                      onEdit={stableCardHandlers.onEdit}
+                      onPinToggle={stableCardHandlers.onPinToggle}
+                      onArchiveToggle={stableCardHandlers.onArchiveToggle}
+                      onDelete={stableCardHandlers.onDelete}
+                      onRestore={stableCardHandlers.onRestore}
+                      onToggleListItem={stableCardHandlers.onToggleListItem}
                       isSelected={selectedNoteIds.has(note.id)}
                       isSelectionMode={isSelectionMode}
-                      onSelect={handleSelectNote}
+                      onSelect={stableCardHandlers.onSelect}
                       isExiting={exitingNoteIds.has(note.id)}
                     />
                   ))}
@@ -1879,23 +2254,23 @@ const Index = () => {
                     columnGap: isMobile ? "0.5rem" : "1rem",
                   } : undefined}
                 >
-                  <SortableContext items={otherOrdered.map((n) => n.id)} strategy={noSortingTransforms}>
-                  {otherOrdered.map((note) => (
+                  <SortableContext items={otherVisible.map((n) => n.id)} strategy={noSortingTransforms}>
+                  {otherVisible.map((note) => (
                     <SortableNoteCard
                       key={note.id}
                       listId="others"
                       disabled={!canReorder}
                       onLongPress={canReorder ? reorder.handleLongPress : undefined}
                       note={note}
-                      onEdit={handleEditNote}
-                      onPinToggle={handlePinToggle}
-                      onArchiveToggle={handleArchiveToggle}
-                      onDelete={handleDeleteNote}
-                      onRestore={handleRestoreNote}
-                      onToggleListItem={handleToggleListItem}
+                      onEdit={stableCardHandlers.onEdit}
+                      onPinToggle={stableCardHandlers.onPinToggle}
+                      onArchiveToggle={stableCardHandlers.onArchiveToggle}
+                      onDelete={stableCardHandlers.onDelete}
+                      onRestore={stableCardHandlers.onRestore}
+                      onToggleListItem={stableCardHandlers.onToggleListItem}
                       isSelected={selectedNoteIds.has(note.id)}
                       isSelectionMode={isSelectionMode}
-                      onSelect={handleSelectNote}
+                      onSelect={stableCardHandlers.onSelect}
                       isExiting={exitingNoteIds.has(note.id)}
                     />
                   ))}
@@ -1917,23 +2292,23 @@ const Index = () => {
               columnGap: isMobile ? "0.5rem" : "1rem",
             } : undefined}
           >
-            <SortableContext items={allOrdered.map((n) => n.id)} strategy={noSortingTransforms}>
-            {!isLoading && allOrdered.map((note) => (
+            <SortableContext items={allVisible.map((n) => n.id)} strategy={noSortingTransforms}>
+            {!isLoading && allVisible.map((note) => (
               <SortableNoteCard
                 key={note.id}
                 listId="all"
                 disabled={!canReorder}
                 onLongPress={canReorder ? reorder.handleLongPress : undefined}
                 note={note}
-                onEdit={handleEditNote}
-                onPinToggle={handlePinToggle}
-                onArchiveToggle={handleArchiveToggle}
-                onDelete={handleDeleteNote}
-                onRestore={handleRestoreNote}
-                onToggleListItem={handleToggleListItem}
+                onEdit={stableCardHandlers.onEdit}
+                onPinToggle={stableCardHandlers.onPinToggle}
+                onArchiveToggle={stableCardHandlers.onArchiveToggle}
+                onDelete={stableCardHandlers.onDelete}
+                onRestore={stableCardHandlers.onRestore}
+                onToggleListItem={stableCardHandlers.onToggleListItem}
                 isSelected={selectedNoteIds.has(note.id)}
                 isSelectionMode={isSelectionMode}
-                onSelect={handleSelectNote}
+                onSelect={stableCardHandlers.onSelect}
                 isExiting={exitingNoteIds.has(note.id)}
               />
             ))}
@@ -1962,6 +2337,19 @@ const Index = () => {
         document.body
         )}
         </DndContext>
+        {!isLoading && remainingNotesCount > 0 && (
+          <div ref={loadMoreSentinelRef} className="flex justify-center py-6">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={loadMoreNotes}
+              className="rounded-full px-5"
+            >
+              {tVault("notes.loadMore", { count: remainingNotesCount })}
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Mounted once the notes are showing (or on demand), so the editor's and
@@ -1971,6 +2359,7 @@ const Index = () => {
       <NoteEditor
         isOpen={isEditorOpen}
         morph={editorMorph}
+        requestCloseRef={noteEditorCloseRef}
         onClose={() => { void handleEditorClose(); }}
         onSave={handleSaveNote}
         onDelete={handleDeleteNote}
@@ -2060,6 +2449,7 @@ const Index = () => {
               uniqueTags={uniqueTags}
               onClose={() => setIsSheetOpen(false)}
               onEditLabels={() => setIsEditLabelsOpen(true)}
+              onBatchAiTag={aiEnabled ? () => setIsBatchAiTagOpen(true) : undefined}
             />
           </SheetContent>
         </Sheet>
@@ -2118,7 +2508,24 @@ const Index = () => {
           availableTags={uniqueTags}
           tagStates={tagStates}
           onTagToggle={handleTagToggle}
+          onBatchAiTag={aiEnabled ? () => setIsBatchAiTagOpen(true) : undefined}
         />
+
+        {isBatchAiTagOpen && aiEnabled && (
+          <Suspense fallback={null}>
+            <BatchAiTagDialog
+              open={isBatchAiTagOpen}
+              onOpenChange={setIsBatchAiTagOpen}
+              viewNotes={filteredNotes}
+              selectedNotes={notes.filter((n) => selectedNoteIds.has(n.id))}
+              existingTags={uniqueTags}
+              onApplyNoteTags={handleApplyBatchTags}
+              onComplete={() => {
+                handleClearSelection();
+              }}
+            />
+          </Suspense>
+        )}
 
         {isFileInfoOpen && selectedNoteIds.size === 1 && (() => {
           const singleNote = notes.find(n => selectedNoteIds.has(n.id));
@@ -2134,7 +2541,18 @@ const Index = () => {
         <AddNoteOptions
           onNewTextNote={handleNewTextNote}
           onNewListNote={handleNewListNote}
+          onNewDrawingNote={handleNewDrawingNote}
         />
+
+        {isDrawingCreatorOpen && (
+          <Suspense fallback={null}>
+            <DrawingDialog
+              open={isDrawingCreatorOpen}
+              onOpenChange={setIsDrawingCreatorOpen}
+              onSaveDrawing={handleSaveDrawingFromCreator}
+            />
+          </Suspense>
+        )}
 
         {/* One tree for both layouts: if mainContent moved when the window crosses
             the mobile width, an open editor would remount with the text the note
@@ -2145,6 +2563,7 @@ const Index = () => {
               collapsed={isSidebarCollapsed}
               uniqueTags={uniqueTags}
               onEditLabels={() => setIsEditLabelsOpen(true)}
+              onBatchAiTag={aiEnabled ? () => setIsBatchAiTagOpen(true) : undefined}
             />
           )}
           <div className={isMobile ? "contents" : "flex-1 min-w-0"}>

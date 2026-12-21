@@ -156,8 +156,22 @@ const AiAssistantDialog: React.FC<AiAssistantDialogProps> = ({ open, onOpenChang
                                     {tVault("ai.assistantDesc", { space: spaceLabel })}
                                 </DialogDescription>
                             </div>
-                            {messages.length > 0 && (
+                            <div className="flex items-center gap-1.5">
                                 <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 gap-1.5 text-brand border-brand/30 hover:bg-brand/10"
+                                    onClick={() => {
+                                        onOpenChange(false);
+                                        window.dispatchEvent(new Event("888keep-open-batch-tags"));
+                                    }}
+                                >
+                                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span className="text-xs font-medium">{tVault("batchTag.menu")}</span>
+                                </Button>
+                                {messages.length > 0 && (
+                                    <Button
                                     type="button"
                                     variant="ghost"
                                     size="icon"
@@ -168,7 +182,8 @@ const AiAssistantDialog: React.FC<AiAssistantDialogProps> = ({ open, onOpenChang
                                 >
                                     <Trash2 className="h-4 w-4" />
                                 </Button>
-                            )}
+                                )}
+                            </div>
                         </div>
                     </DialogHeader>
 

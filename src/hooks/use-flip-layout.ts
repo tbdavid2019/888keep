@@ -6,6 +6,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 const MOVE = { duration: 300, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 const ENTER = { duration: 250, easing: "cubic-bezier(0.05, 0.7, 0.1, 1)" };
 const ANIMATION_ID = "flip-layout";
+const MAX_FLIP_ITEMS = 120;
 
 type Point = { x: number; y: number };
 
@@ -20,9 +21,9 @@ type Point = { x: number; y: number };
  *
  * Positions are layout offsets (offsetLeft/offsetTop) relative to the
  * container, not screen rects, so scrolling, the pull-to-refresh transform,
- * in-flight animations and the grid itself moving never skew them. They are re-recorded after every commit and whenever the
- * container resizes (window resize, an image finishing loading), so a later
- * change always starts from the current layout.
+ * in-flight animations and the grid itself moving never skew them. They are
+ * skipped on unrelated renders where `layoutKey` did not change, and re-recorded
+ * whenever the container resizes (window resize, an image finishing loading).
  */
 export function useFlipLayout(containerRef: RefObject<HTMLElement | null>, layoutKey: string) {
   const positions = useRef(new Map<string, Point>());
@@ -57,13 +58,17 @@ export function useFlipLayout(containerRef: RefObject<HTMLElement | null>, layou
       observed.current = { el: container, observer };
     }
 
+    // Avoid synchronous layout reflow across hundreds of cards when unrelated
+    // parent state changes (e.g., clicking a card to open NoteEditor).
+    if (prevKey.current === layoutKey) return;
+
     const next = measure(container);
     const keyChanged = prevKey.current !== null && prevKey.current !== layoutKey;
     const hadItems = positions.current.size > 0;
     prevKey.current = layoutKey;
 
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (keyChanged && hadItems && !reduceMotion) {
+    if (keyChanged && hadItems && !reduceMotion && next.size <= MAX_FLIP_ITEMS) {
       for (const item of items(container)) {
         const id = item.dataset.flipId!;
         const before = positions.current.get(id);
@@ -94,7 +99,7 @@ export function useFlipLayout(containerRef: RefObject<HTMLElement | null>, layou
     }
 
     positions.current = next;
-  });
+  }, [containerRef, layoutKey]);
 }
 
 type Snapshot = Map<string, Point & { el: HTMLElement }>;

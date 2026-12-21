@@ -24,6 +24,7 @@ import { clearTombstones } from './tombstones';
 import { isValidPositionKey } from './note-order';
 import { hasNativeStorage, isDesktopApp } from './platform';
 import { desktopNoteStorage } from './desktop-note-storage';
+import { trackPendingWrite } from './pending-writes';
 
 /** A legacy list-note item, from before checklists moved into markdown content. */
 interface LegacyListItem {
@@ -105,6 +106,21 @@ const CORRUPT_KEY = `${WEB_NOTES_KEY}-corrupt`;
 let webReadFailed = false;   // module-level; blocks writes until reload
 export const isWebReadFailed = () => webReadFailed;
 
+// In-memory cache keyed by the exact raw localStorage string, so repeated
+// saveNote() / loadNotes() calls skip JSON.parse() and parseNote() across
+// hundreds of notes while staying coherent if localStorage changes externally.
+let webRawCache: string | null | undefined = undefined;
+let webParsedCache: StoredNote[] | null = null;
+let parsedNotesRawRef: string | null | undefined = undefined;
+let parsedNotesCache: Note[] | null = null;
+
+const invalidateWebNotesCache = () => {
+  webRawCache = undefined;
+  webParsedCache = null;
+  parsedNotesRawRef = undefined;
+  parsedNotesCache = null;
+};
+
 /** Preserve the raw blob once. Returns false if it could not be preserved. */
 const preserveCorrupt = (key: string, raw: string): boolean => {
   try {
@@ -121,23 +137,42 @@ const preserveCorrupt = (key: string, raw: string): boolean => {
 
 const webLoadNotes = (): StoredNote[] => {
   const json = localStorage.getItem(WEB_NOTES_KEY);
-  if (json === null || json === "") return [];        // genuinely absent
+  if (json === null || json === "") {        // genuinely absent
+    invalidateWebNotesCache();
+    webRawCache = json;
+    webParsedCache = [];
+    return [];
+  }
+  if (webParsedCache !== null && json === webRawCache) {
+    return [...webParsedCache];
+  }
   let parsed: unknown;
   try { parsed = JSON.parse(json); }
   catch { parsed = undefined; }
   if (!Array.isArray(parsed)) {                        // covers "null", "{}", '"x"', truncated
+    invalidateWebNotesCache();
     preserveCorrupt(CORRUPT_KEY, json);
     webReadFailed = true;
     throw new Error("Local notes storage is unreadable");
   }
-  return parsed;
+  webRawCache = json;
+  webParsedCache = parsed;
+  parsedNotesCache = null;
+  parsedNotesRawRef = undefined;
+  return [...parsed];
 };
 
 const webSaveAllNotes = (notes: StoredNote[]): void => {
   if (webReadFailed) throw new Error("Refusing to overwrite unreadable notes storage");
   try {
-    localStorage.setItem(WEB_NOTES_KEY, JSON.stringify(notes));
+    const json = JSON.stringify(notes);
+    localStorage.setItem(WEB_NOTES_KEY, json);
+    webRawCache = json;
+    webParsedCache = [...notes];
+    parsedNotesCache = null;
+    parsedNotesRawRef = undefined;
   } catch (e) {                                        // G12, folded in — quota / private mode / blocked
+    invalidateWebNotesCache();
     console.error("Failed to persist web notes", e);
     // English on purpose: Index.tsx matches it and shows its own translated toast.
     throw new Error("Browser storage is full or unavailable; notes were not saved", { cause: e });
@@ -251,7 +286,14 @@ const moveDesktopLocalStorageNotes = async (): Promise<void> => {
 
 export const loadNotes = async (): Promise<Note[]> => {
   if (!isNative) {
-    return webLoadNotes().map(parseNote);
+    const raw = localStorage.getItem(WEB_NOTES_KEY);
+    if (parsedNotesCache !== null && raw === parsedNotesRawRef) {
+      return [...parsedNotesCache];
+    }
+    const parsed = webLoadNotes().map(parseNote);
+    parsedNotesRawRef = webRawCache;
+    parsedNotesCache = parsed;
+    return [...parsed];
   }
   if (isDesktopApp()) {
     await moveDesktopLocalStorageNotes();
@@ -311,88 +353,152 @@ function truncateHTML(html: string, maxTextLength: number): { trimmedHtml: strin
   };
 }
 
-export const saveNote = async (note: Note, options?: { skipLimits?: boolean }): Promise<boolean> => {
-  let wasTrimmed = false;
-  let finalNote = note;
+const applyNoteLimits = (
+  note: Note,
+  skipLimits?: boolean
+): { finalNote: Note; wasTrimmed: boolean } => {
+  if (skipLimits) return { finalNote: note, wasTrimmed: false };
 
-  if (!options?.skipLimits) {
-    let newTitle = note.title;
-    if (newTitle && newTitle.length > TITLE_MAX) {
-      newTitle = newTitle.substring(0, TITLE_MAX);
+  let wasTrimmed = false;
+  let newTitle = note.title;
+  if (newTitle && newTitle.length > TITLE_MAX) {
+    newTitle = newTitle.substring(0, TITLE_MAX);
+    wasTrimmed = true;
+  }
+
+  let newContent = note.content || "";
+  if (note.type === 'list') {
+    const lines = note.content.split('\n');
+    const trimmedLines = [];
+    for (const line of lines) {
+      if (trimmedLines.length >= LIST_ITEMS_MAX) {
+        wasTrimmed = true;
+        break;
+      }
+      const match = line.match(CHECKBOX_REGEX);
+      if (match) {
+        const prefix = match[1] + '- [' + match[2] + '] ';
+        let text = match[3];
+        if (text.length > LIST_ITEM_MAX) {
+          text = text.substring(0, LIST_ITEM_MAX);
+          wasTrimmed = true;
+        }
+        trimmedLines.push(prefix + text);
+      } else {
+        if (line.length > LIST_ITEM_MAX) {
+          trimmedLines.push(line.substring(0, LIST_ITEM_MAX));
+          wasTrimmed = true;
+        } else {
+          trimmedLines.push(line);
+        }
+      }
+    }
+    newContent = trimmedLines.join('\n');
+  } else {
+    const { trimmedHtml, wasTrimmed: trimmed } = truncateHTML(newContent, BODY_MAX);
+    if (trimmed) {
+      newContent = trimmedHtml;
       wasTrimmed = true;
     }
-
-    let newContent = note.content || "";
-    if (finalNote.type === 'list') {
-      const lines = finalNote.content.split('\n');
-      const trimmedLines = [];
-      for (const line of lines) {
-        if (trimmedLines.length >= LIST_ITEMS_MAX) {
-          wasTrimmed = true;
-          break;
-        }
-        const match = line.match(CHECKBOX_REGEX);
-        if (match) {
-          const prefix = match[1] + '- [' + match[2] + '] ';
-          let text = match[3];
-          if (text.length > LIST_ITEM_MAX) {
-            text = text.substring(0, LIST_ITEM_MAX);
-            wasTrimmed = true;
-          }
-          trimmedLines.push(prefix + text);
-        } else {
-          if (line.length > LIST_ITEM_MAX) {
-             trimmedLines.push(line.substring(0, LIST_ITEM_MAX));
-             wasTrimmed = true;
-          } else {
-             trimmedLines.push(line);
-          }
-        }
-      }
-      newContent = trimmedLines.join('\n');
-    } else {
-      const { trimmedHtml, wasTrimmed: trimmed } = truncateHTML(newContent, BODY_MAX);
-      if (trimmed) {
-        newContent = trimmedHtml;
-        wasTrimmed = true;
-      }
-    }
-
-    if (wasTrimmed) {
-      finalNote = { ...note, title: newTitle, content: newContent };
-    }
   }
 
-  if (!isNative) {
-    const all = webLoadNotes();
-    const idx = all.findIndex((n) => n.id === finalNote.id);
-    if (idx > -1) {
-      all[idx] = finalNote;
-    } else {
-      all.push(finalNote);
-    }
-    webSaveAllNotes(all);
-    return wasTrimmed;
-  }
-  // Let native errors propagate to caller for proper error handling.
-  const noteToSave = {
-    ...finalNote,
-    type: finalNote.type || 'text' // Implicitly set type for compatibility
-  };
-  await NoteStorage.saveNote({ note: noteToSave });
-  return wasTrimmed;
+  const finalNote = wasTrimmed ? { ...note, title: newTitle, content: newContent } : note;
+  return { finalNote, wasTrimmed };
 };
+
+export const saveNote = async (note: Note, options?: { skipLimits?: boolean }): Promise<boolean> =>
+  trackPendingWrite((async () => {
+    const { finalNote, wasTrimmed } = applyNoteLimits(note, options?.skipLimits);
+
+    if (!isNative) {
+      const all = webLoadNotes();
+      const idx = all.findIndex((n) => n.id === finalNote.id);
+      if (idx > -1) {
+        all[idx] = finalNote;
+      } else {
+        all.push(finalNote);
+      }
+      webSaveAllNotes(all);
+      return wasTrimmed;
+    }
+    // Let native errors propagate to caller for proper error handling.
+    const noteToSave = {
+      ...finalNote,
+      type: finalNote.type || 'text' // Implicitly set type for compatibility
+    };
+    await NoteStorage.saveNote({ note: noteToSave });
+    return wasTrimmed;
+  })());
+
+/**
+ * Persists a batch of notes atomically on web (single localStorage write) and
+ * with best-effort rollback on native SQLCipher. Throws on persistence failure.
+ */
+export const saveNotesBatch = async (notes: Note[], options?: { skipLimits?: boolean }): Promise<boolean> =>
+  trackPendingWrite((async () => {
+    if (notes.length === 0) return false;
+    let anyTrimmed = false;
+    const prepared = notes.map((note) => {
+      const { finalNote, wasTrimmed } = applyNoteLimits(note, options?.skipLimits);
+      if (wasTrimmed) anyTrimmed = true;
+      return finalNote;
+    });
+
+    if (!isNative) {
+      const all = webLoadNotes();
+      const indexById = new Map<string, number>();
+      all.forEach((n, idx) => indexById.set(n.id, idx));
+      for (const finalNote of prepared) {
+        const idx = indexById.get(finalNote.id);
+        if (idx !== undefined) {
+          all[idx] = finalNote;
+        } else {
+          indexById.set(finalNote.id, all.length);
+          all.push(finalNote);
+        }
+      }
+      webSaveAllNotes(all);
+      return anyTrimmed;
+    }
+
+    const prevById = new Map((await loadNotes()).map((n) => [n.id, n]));
+    const writtenIds: string[] = [];
+    try {
+      for (const finalNote of prepared) {
+        await NoteStorage.saveNote({
+          note: { ...finalNote, type: finalNote.type || 'text' },
+        });
+        writtenIds.push(finalNote.id);
+      }
+    } catch (err) {
+      for (const id of writtenIds.reverse()) {
+        const prev = prevById.get(id);
+        try {
+          if (prev) {
+            await NoteStorage.saveNote({ note: { ...prev, type: prev.type || 'text' } });
+          } else {
+            await NoteStorage.deleteNote({ id });
+          }
+        } catch {
+          // Best-effort rollback on native failure
+        }
+      }
+      throw err;
+    }
+    return anyTrimmed;
+  })());
 
 /** Permanently removes the note on every platform. Moving to the Bin is a saveNote with isDeleted. */
-export const deleteNote = async (id: string): Promise<void> => {
-  if (!isNative) {
-    const all = webLoadNotes().filter((n) => n.id !== id);
-    webSaveAllNotes(all);
-    return;
-  }
-  // Let native errors propagate to caller for proper error handling.
-  await NoteStorage.deleteNote({ id });
-};
+export const deleteNote = async (id: string): Promise<void> =>
+  trackPendingWrite((async () => {
+    if (!isNative) {
+      const all = webLoadNotes().filter((n) => n.id !== id);
+      webSaveAllNotes(all);
+      return;
+    }
+    // Let native errors propagate to caller for proper error handling.
+    await NoteStorage.deleteNote({ id });
+  })());
 
 export const migrateWebNotes = async (notes: StoredNote[]): Promise<void> => {
   // Pre-convert legacy web notes to the new format before sending migration
@@ -555,6 +661,7 @@ export const clearAllData = async (): Promise<void> => {
   clearTombstones();
   if (!isNative) {
     localStorage.removeItem(WEB_NOTES_KEY);
+    invalidateWebNotesCache();
     clearWebCryptoKeys();
     return;
   }
