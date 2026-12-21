@@ -23,6 +23,8 @@
   - `SidebarNav` 與 `Index.tsx` 左側邊欄標籤改為依 **筆記數量由多到少排序** 並顯示數量計數，快速區分主要分類與冷門標籤。
 
 ### 優化與修復（Changed & Performance）
+- **頂部搜尋列新增一鍵清除（`X`）按鈕與 `Esc` 快捷清空**：
+  - `TopBar`（`src/components/TopBar.tsx`）於搜尋欄有輸入文字時顯示清晰的 `X` 清除按鈕（並支援按 `Esc` 鍵直接清空搜尋框並維持游標焦點），同時動態調整右內距避免與排序／檢視按鈕重疊，並補充 `topbar.clearSearch` 雙語文案（`src/lib/vault-i18n.ts`）。
 - **修復編輯器內巢狀彈窗與浮層被 `NoteEditor` (`z-[52]`) 遮擋與工具列圖示過淺問題**：
   - 修復從記事編輯器底部工具列開啟手動標籤選擇（`NoteLabels`）、筆記資訊（`FileInfo`）、繪圖記事（`DrawingDialog`）、顏色挑選（`PopoverContent`）、分享／複製選單（`DropdownMenuContent`）、提示文字（`TooltipContent`）與確認視窗（`AlertDialog`）時因預設 `z-50` 低於編輯器 `z-[52]` 導致畫面被蓋住無法操作的情況：新增 `DialogContent` 的 `overlayClassName` 屬性並統一調整為 `z-[60]`（巢狀對話框）、`z-[70]`（Popover / Dropdown）、`z-[75]`（Tooltip）與 `z-[80]`（AlertDialog）。
   - 提升全站工具列與所有對話框返回按鈕圖示對比度：將原本在淺色背景過淺的 `text-secondary`（88% 淺灰）全面替換為高對比的 `text-foreground/85`（涵蓋 `NoteEditor`、`InlineNoteCreator`、`UndoRedoButtons`、`NoteLabels`、`FileInfo`、`NoteCard` 選取圓框及全部設定／同步／密碼／說明對話框返回箭頭），並於 `vite.config.ts` 啟用 Workbox `skipWaiting` 與 `clientsClaim`，讓重新載入頁面時能即時切換至最新前端資源。

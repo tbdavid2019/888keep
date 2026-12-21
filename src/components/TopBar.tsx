@@ -9,7 +9,7 @@ import {
     DropdownMenuContent,
     DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
-import { Settings, CloudSync, Loader2, ArrowUpDown, Check, LayoutGrid, List, Search, Users, Lock, Shield, KeyRound, LogOut, Sparkles, Keyboard, Terminal } from "lucide-react";
+import { Settings, CloudSync, Loader2, ArrowUpDown, Check, LayoutGrid, List, Search, Users, Lock, Shield, KeyRound, LogOut, Sparkles, Keyboard, Terminal, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Capacitor } from "@capacitor/core";
 import { useGoogleDrive } from "@/hooks/use-google-drive";
@@ -70,6 +70,7 @@ const TopBar: React.FC<TopBarProps> = ({
     const [accountDialogTab, setAccountDialogTab] = React.useState<"account" | "tokens" | "family" | "ai">("account");
     const [aiDialogOpen, setAiDialogOpen] = React.useState(false);
     const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
+    const searchInputRef = React.useRef<HTMLInputElement>(null);
 
     React.useEffect(() => {
         const onOpenAi = () => {
@@ -156,16 +157,42 @@ const TopBar: React.FC<TopBarProps> = ({
             <div className="relative flex-grow min-w-0 max-w-3xl mx-auto">
                 <Search className="pointer-events-none absolute start-3 sm:start-4 top-1/2 h-4 w-4 sm:h-5 sm:w-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <Input
+                    ref={searchInputRef}
                     id="keep-search-input"
                     type="text"
                     placeholder={t("Search")}
                     aria-label={tVault("topbar.search")}
                     dir="auto"
-                    className="w-full h-11 sm:h-12 rounded-full border-0 bg-surface-container-high text-card-foreground shadow-elevation-0 own-words pl-10 sm:pl-12 pr-20 sm:pr-24 rtl:pl-20 sm:rtl:pl-24 rtl:pr-10 sm:rtl:pr-12 text-base"
+                    className={cn(
+                        "w-full h-11 sm:h-12 rounded-full border-0 bg-surface-container-high text-card-foreground shadow-elevation-0 own-words ps-10 sm:ps-12 text-base",
+                        searchTerm.length > 0 ? "pe-28 sm:pe-32" : "pe-20 sm:pe-24",
+                    )}
                     value={searchTerm}
                     onChange={(e) => onSearchChange(e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === "Escape" && searchTerm.length > 0) {
+                            e.preventDefault();
+                            onSearchChange("");
+                        }
+                    }}
                 />
                 <div className="absolute end-1 top-1/2 -translate-y-1/2 flex items-center">
+                    {searchTerm.length > 0 && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={tVault("topbar.clearSearch")}
+                            title={tVault("topbar.clearSearch")}
+                            className="h-9 w-9 sm:h-10 sm:w-10 text-foreground/75 hover:text-foreground"
+                            onClick={() => {
+                                onSearchChange("");
+                                searchInputRef.current?.focus();
+                            }}
+                        >
+                            <X className="h-4 w-4" />
+                        </Button>
+                    )}
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                             <Button
@@ -173,7 +200,7 @@ const TopBar: React.FC<TopBarProps> = ({
                                 size="icon"
                                 aria-label={tVault("topbar.sort")}
                                 title={tVault("topbar.sort")}
-                                className="h-9 w-9 sm:h-10 sm:w-10 text-muted-foreground hover:text-text-primary"
+                                className="h-9 w-9 sm:h-10 sm:w-10 text-foreground/75 hover:text-foreground"
                             >
                                 <ArrowUpDown className="h-4 w-4" />
                             </Button>
@@ -207,7 +234,7 @@ const TopBar: React.FC<TopBarProps> = ({
                         size="icon"
                         aria-label={tVault("topbar.toggleView")}
                         title={tVault("topbar.toggleView")}
-                        className="h-9 w-9 sm:h-10 sm:w-10 text-muted-foreground hover:text-text-primary"
+                        className="h-9 w-9 sm:h-10 sm:w-10 text-foreground/75 hover:text-foreground"
                         onClick={() => onViewModeChange(viewMode === "grid" ? "list" : "grid")}
                     >
                         {viewMode === "grid" ? <List className="h-4 w-4" /> : <LayoutGrid className="h-4 w-4" />}
