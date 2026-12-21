@@ -22,8 +22,13 @@ import {
     syncNotesWithCfVault,
     type VaultSpace,
 } from "@/lib/cf-vault";
-import { runCloudSync } from "@/lib/cloud-sync-runner";
-import { invalidateSyncSessions, isAnyCloudSyncing } from "@/lib/cloud-sync-state";
+import { awaitActiveCloudSyncs, runCloudSync } from "@/lib/cloud-sync-runner";
+import {
+    getSyncSessionEpoch,
+    invalidateSyncSessions,
+    isAnyCloudSyncing,
+    markPostSwitchCloudSyncComplete,
+} from "@/lib/cloud-sync-state";
 import { awaitPendingWrites } from "@/lib/pending-writes";
 import { vt } from "@/lib/vault-i18n";
 import { showError, showSuccess } from "@/utils/toast";
@@ -324,13 +329,16 @@ export const VaultAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                     },
                 },
             };
-            if (!options?.force && isAnyCloudSyncing()) {
-                showError(vt("sync.busySwitch"), forceSwitchToast);
-                return;
-            }
             switchingRef.current = true;
             setIsSwitchingSpace(true);
             try {
+                if (!options?.force && isAnyCloudSyncing()) {
+                    const settled = await awaitActiveCloudSyncs(8000);
+                    if (!settled || isAnyCloudSyncing()) {
+                        showError(vt("sync.busySwitch"), forceSwitchToast);
+                        return;
+                    }
+                }
                 if (options?.force) {
                     // Abort any stale in-flight cloud sync BEFORE draining pending writes and wiping cache.
                     invalidateSyncSessions();
@@ -379,18 +387,23 @@ export const VaultAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 // 3. Commit target space ONLY AFTER the shared local cache is completely cleared.
                 setStoredActiveSpace(nextSpace);
                 setActiveSpace(nextSpace);
-                setVaultEpoch((v) => v + 1);
                 setBarrierStorage(false);
                 channelRef.current?.postMessage({ type: "space-switched", space: nextSpace });
 
                 if (cloudVaultEnabled) {
                     const pull = await runDirectSpaceSync(nextSpace, user.id, handleSessionExpired);
                     window.dispatchEvent(new Event("notes-updated"));
+                    if (pull.status === "success") {
+                        // Stamp exact session epoch only after the pull succeeds and before remounting Index.
+                        markPostSwitchCloudSyncComplete(getSyncSessionEpoch());
+                    }
+                    setVaultEpoch((v) => v + 1);
                     if (pull.status !== "success") {
                         showError(vt("sync.switchedPullFailed"));
                         return;
                     }
                 } else {
+                    setVaultEpoch((v) => v + 1);
                     window.dispatchEvent(new Event("notes-updated"));
                 }
 

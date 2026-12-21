@@ -38,6 +38,19 @@ export const getCloudSyncState = (provider: CloudSyncProvider): boolean => {
 
 let syncSessionEpoch = 0;
 let syncSessionAbortController = new AbortController();
+let postSwitchCompletedEpoch: number | null = null;
+
+/** Mark that a space switch just pulled the target cloud vault so only that remount skips duplicate startup sync. */
+export const markPostSwitchCloudSyncComplete = (epoch: number): void => {
+    postSwitchCompletedEpoch = epoch;
+};
+
+/** Consume the one-shot post-switch skip marker; matches only the session epoch that completed the pull. */
+export const consumePostSwitchCloudSyncComplete = (): boolean => {
+    const targetEpoch = postSwitchCompletedEpoch;
+    postSwitchCompletedEpoch = null;
+    return targetEpoch !== null && targetEpoch === syncSessionEpoch;
+};
 
 /** Monotonic generation counter incremented whenever the active user or vault space changes. */
 export const getSyncSessionEpoch = (): number => syncSessionEpoch;
@@ -55,6 +68,7 @@ export const getSyncSessionSignal = (epoch: number): AbortSignal => {
 /** Advance the sync generation and abort any in-flight cloud vault requests from earlier epochs. */
 export const invalidateSyncSessions = (): number => {
     syncSessionEpoch += 1;
+    postSwitchCompletedEpoch = null;
     syncSessionAbortController.abort(new DOMException("Vault session changed", "AbortError"));
     syncSessionAbortController = new AbortController();
     return syncSessionEpoch;

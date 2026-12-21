@@ -72,6 +72,7 @@ vi.mock("@/lib/image-storage", () => ({
 }));
 
 let runCloudSync: typeof import("@/lib/cloud-sync-runner").runCloudSync;
+let awaitActiveCloudSyncs: typeof import("@/lib/cloud-sync-runner").awaitActiveCloudSyncs;
 let mergeSyncData: typeof import("@/lib/sync-merge").mergeSyncData;
 let takeSide: typeof import("@/lib/sync-merge").takeSide;
 let tombstones: typeof import("@/lib/tombstones");
@@ -79,7 +80,7 @@ let readCustomTags: typeof import("@/lib/custom-tags").readCustomTags;
 type Adapter = import("@/lib/cloud-sync-runner").CloudSyncAdapter;
 
 beforeAll(async () => {
-    ({ runCloudSync } = await import("@/lib/cloud-sync-runner"));
+    ({ runCloudSync, awaitActiveCloudSyncs } = await import("@/lib/cloud-sync-runner"));
     ({ mergeSyncData, takeSide } = await import("@/lib/sync-merge"));
     tombstones = await import("@/lib/tombstones");
     ({ readCustomTags } = await import("@/lib/custom-tags"));
@@ -345,5 +346,18 @@ describe("C1-22: deletes and label changes made during a sync are kept", () => {
         expect(result.status).toBe("error");
         expect(db.size).toBe(0);
         expect(localStorage.getItem("test-last-synced")).toBeNull();
+    });
+
+    it("awaitActiveCloudSyncs waits for in-flight syncs and times out cleanly when stalled", async () => {
+        let release!: () => void;
+        const syncPromise = runCloudSync(adapter(emptyRemote(), {
+            duringSync: async () => {
+                await new Promise<void>((resolve) => { release = resolve; });
+            },
+        }));
+        expect(await awaitActiveCloudSyncs(20)).toBe(false);
+        release();
+        expect(await awaitActiveCloudSyncs(1000)).toBe(true);
+        await syncPromise;
     });
 });

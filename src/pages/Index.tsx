@@ -55,7 +55,10 @@ import { useWidgetDeepLink } from "@/hooks/use-widget-deep-link";
 import { subscribeSharedNote, takeSharedNote, type SharedNote } from "@/lib/share-intent";
 import { useMcpBridge } from "@/hooks/use-mcp-bridge";
 import { recordTagChange, recordTombstone } from "@/lib/tombstones";
-import { CLOUD_SYNC_REQUESTED_EVENT } from "@/lib/cloud-sync-state";
+import {
+  CLOUD_SYNC_REQUESTED_EVENT,
+  consumePostSwitchCloudSyncComplete,
+} from "@/lib/cloud-sync-state";
 import LaunchCard from "@/components/LaunchCard";
 
 // How long a note sits in the Bin (isDeleted) before it's hard-removed, either
@@ -682,8 +685,13 @@ const Index = () => {
   // earlier made it compete with the first read for the JS thread and bridge.
   useEffect(() => {
     if (activeService && !isLoading && !hasInitialSynced.current) {
-      console.log("Auto-sync: App Launch triggered");
       hasInitialSynced.current = true;
+      // Space switches already pull the target vault immediately before remounting;
+      // consume the one-shot skip marker so switching spaces doesn't immediately re-sync.
+      if (activeService.id === "cfvault" && consumePostSwitchCloudSyncComplete()) {
+        return;
+      }
+      console.log("Auto-sync: App Launch triggered");
       // SettingsDialog listens for "open-sync-conflict"; make sure its code has
       // loaded (it's lazy) before a sync can raise one.
       void loadSettingsDialog().then(() => performAutoSync());

@@ -31,6 +31,8 @@ import {
 import { getSyncSessionEpoch, setCloudSyncState, CloudSyncProvider } from "@/lib/cloud-sync-state";
 
 const activeRunsByProvider = new Map<CloudSyncProvider, number>();
+const activeSyncPromises = new Set<Promise<SyncResult>>();
+
 const beginProviderRun = (provider: CloudSyncProvider): void => {
     activeRunsByProvider.set(provider, (activeRunsByProvider.get(provider) ?? 0) + 1);
     setCloudSyncState(provider, true);
@@ -40,6 +42,31 @@ const endProviderRun = (provider: CloudSyncProvider): void => {
     if (next === 0) activeRunsByProvider.delete(provider);
     else activeRunsByProvider.set(provider, next);
     setCloudSyncState(provider, next > 0);
+};
+
+/**
+ * Waits up to `timeoutMs` for all currently in-flight `runCloudSync` calls to settle.
+ * Returns `true` if all active syncs settled before the timeout, `false` if any remained pending.
+ */
+export const awaitActiveCloudSyncs = async (timeoutMs = 8000): Promise<boolean> => {
+    const deadline = performance.now() + Math.max(0, timeoutMs);
+    while (activeSyncPromises.size > 0) {
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) return false;
+        const snapshot = Array.from(activeSyncPromises);
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const timedOut = await Promise.race([
+            Promise.allSettled(snapshot).then(() => false),
+            new Promise<boolean>((resolve) => {
+                timer = setTimeout(() => resolve(true), remaining);
+            }),
+        ]);
+        if (timer !== null) clearTimeout(timer);
+        if (timedOut && activeSyncPromises.size > 0) {
+            return false;
+        }
+    }
+    return true;
 };
 import {
     buildKeyFiles,
@@ -336,7 +363,7 @@ const isOurPreviousWrap = async (cloudPayload: string, cache: string | null): Pr
     return fromPin !== null && await canDecryptCloudMasterKey(cloudPayload, fromPin);
 };
 
-export const runCloudSync = async (
+const runCloudSyncInternal = async (
     adapter: CloudSyncAdapter,
     { forceResolution, cloudPayload, providedPin, silent = false }: CloudSyncRequest = {}
 ): Promise<SyncResult> => {
@@ -749,6 +776,19 @@ export const runCloudSync = async (
     } finally {
         endProviderRun(adapter.provider);
     }
+};
+
+export const runCloudSync = (
+    adapter: CloudSyncAdapter,
+    request: CloudSyncRequest = {}
+): Promise<SyncResult> => {
+    const promise = runCloudSyncInternal(adapter, request);
+    activeSyncPromises.add(promise);
+    const cleanup = () => {
+        activeSyncPromises.delete(promise);
+    };
+    void promise.then(cleanup, cleanup);
+    return promise;
 };
 
 // Module-level, not per hook instance: several components mount each provider's
