@@ -545,7 +545,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="text-foreground/75"
+                  className="text-foreground/85"
                   onClick={(e) => {
                     e.stopPropagation();
                     handleExpand(true);
@@ -566,7 +566,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="text-foreground/75"
+                  className="text-foreground/85"
                   onClick={(e) => {
                     e.stopPropagation();
                     handleOpenDrawing();
@@ -587,7 +587,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="text-foreground/75"
+                  className="text-foreground/85"
                   onClick={(e) => {
                     e.stopPropagation();
                     expectExternalActivity();
@@ -672,7 +672,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
               variant="ghost"
               size="icon"
               onClick={() => setIsPinned(!isPinned)}
-              className={isPinned ? "text-highlight" : "text-foreground/75"}
+              className={isPinned ? "text-highlight" : "text-foreground/85"}
             >
               <Pin
                 className={cn("h-5 w-5", isPinned && "fill-highlight")}
@@ -694,7 +694,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
               variant="ghost"
               size="icon"
               onClick={() => setIsReminderOpen(true)}
-              className={reminder ? "text-highlight" : "text-foreground/75"}
+              className={reminder ? "text-highlight" : "text-foreground/85"}
             >
               <Bell
                 className={cn("h-5 w-5", reminder && "fill-highlight")}
@@ -714,7 +714,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
               variant="ghost"
               size="icon"
               onClick={() => setIsArchived(!isArchived)}
-              className="text-foreground/75"
+              className="text-foreground/85"
             >
               <Archive className="h-5 w-5" />
               <span className="sr-only">
@@ -802,7 +802,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                 variant="ghost"
                 size="icon"
                 onClick={() => { expectExternalActivity(); fileInputRef.current?.click(); }}
-                className="text-foreground/75"
+                className="text-foreground/85"
               >
                 <ImageIcon className="h-5 w-5" />
                 <span className="sr-only">{t("Add image")}</span>
@@ -821,7 +821,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                 variant="ghost"
                 size="icon"
                 onClick={handleOpenDrawing}
-                className="text-foreground/75"
+                className="text-foreground/85"
               >
                 <Brush className="h-5 w-5" />
                 <span className="sr-only">{tVault("drawing.addDrawing")}</span>
@@ -844,7 +844,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="text-foreground/75"
+                    className="text-foreground/85"
                   >
                     <Palette className="h-5 w-5" />
                     <span className="sr-only">{t("Colour options")}</span>
@@ -878,7 +878,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                 variant="ghost"
                 size="icon"
                 onClick={handleToggleListMode}
-                className="text-foreground/75"
+                className="text-foreground/85"
               >
                 <ListChecks className="h-5 w-5" />
                 <span className="sr-only">
@@ -899,7 +899,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                 variant="ghost"
                 size="icon"
                 onClick={() => setIsLabelsOpen(true)}
-                className="text-foreground/75"
+                className="text-foreground/85"
               >
                 <Tag className="h-5 w-5" />
                 <span className="sr-only">{t("Labels")}</span>
@@ -922,7 +922,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                 variant="ghost"
                 size="icon"
                 onClick={() => setShowFormatting(!showFormatting)}
-                className={cn("text-foreground/75", showFormatting && "bg-brand-container text-brand-container-foreground")}
+                className={cn("text-foreground/85", showFormatting && "bg-brand-container text-brand-container-foreground")}
               >
                 <Type className="h-5 w-5" />
                 <span className="sr-only">{t("Formatting")}</span>
@@ -942,7 +942,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                     variant="ghost"
                     size="icon"
                     className={cn(
-                      "text-foreground/75",
+                      "text-foreground/85",
                       editor.isActive("bold") && "bg-brand-container text-brand-container-foreground"
                     )}
                     onClick={() => editor.chain().focus().toggleBold().run()}
@@ -963,7 +963,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                     variant="ghost"
                     size="icon"
                     className={cn(
-                      "text-foreground/75",
+                      "text-foreground/85",
                       editor.isActive("italic") && "bg-brand-container text-brand-container-foreground"
                     )}
                     onClick={() => editor.chain().focus().toggleItalic().run()}
@@ -984,7 +984,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
                     variant="ghost"
                     size="icon"
                     className={cn(
-                      "text-foreground/75",
+                      "text-foreground/85",
                       editor.isActive("underline") && "bg-brand-container text-brand-container-foreground"
                     )}
                     onClick={() =>

@@ -274,7 +274,7 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
       <DialogContent className="w-full h-full max-w-full sm:max-w-[425px] sm:h-auto sm:max-h-[85vh] sm:rounded-dialog !rounded-none sm:!rounded-dialog flex flex-col overflow-hidden bg-background sm:bg-surface-container-high text-text-primary border-0 sm:border pt-[max(var(--safe-area-inset-top,env(safe-area-inset-top,0px)),3.5rem)] sm:pt-6 pb-[max(var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)),1.5rem)] px-6">
         <DialogHeader className="flex flex-row items-start gap-2 space-y-0 text-start">
           <Button variant="ghost" size="icon" onClick={onClose} className="touch-target shrink-0 mt-0 h-8 w-8">
-              <ArrowLeft className="h-5 w-5 text-secondary rtl:-scale-x-100" />
+              <ArrowLeft className="h-5 w-5 text-foreground/85 rtl:-scale-x-100" />
               <span className="sr-only">{t("Back")}</span>
           </Button>
           <div className="flex flex-col gap-1">

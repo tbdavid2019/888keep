@@ -212,8 +212,8 @@ const NoteCard: React.FC<NoteCardProps> = ({
         onTouchEnd={(e) => e.stopPropagation()}
       >
         <div className={cn(
-          "w-6 h-6 rounded-full border-2 border-secondary dark:border-secondary bg-transparent flex items-center justify-center hover:bg-secondary-foreground -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2",
-          isSelected && "bg-secondary-foreground dark:bg-secondary-foreground border-secondary dark:border-secondary text-secondary-foreground"
+          "w-6 h-6 rounded-full border-2 border-foreground/50 dark:border-foreground/50 bg-transparent flex items-center justify-center hover:bg-secondary-foreground -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2",
+          isSelected && "bg-secondary-foreground dark:bg-secondary-foreground border-foreground/50 dark:border-foreground/50 text-secondary-foreground"
         )}>
           {isSelected && <Check className="h-4 w-4 text-secondary dark:text-secondary" />}
           {!isSelected && <Check className="h-4 w-4 text-transparent hover:text-secondary" />}

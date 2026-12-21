@@ -57,7 +57,7 @@ const EditLabels: React.FC<EditLabelsProps> = ({
             <DialogContent className="w-full h-full max-w-full sm:max-w-[425px] sm:h-auto sm:max-h-[85vh] m-0 !rounded-none sm:!rounded-dialog overflow-hidden bg-background sm:bg-surface-container-high border-0 sm:border px-4 pt-[max(var(--safe-area-inset-top,env(safe-area-inset-top,0px)),1rem)] pb-[max(var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)),1rem)] sm:p-6 flex flex-col text-foreground">
                 <DialogHeader className="flex flex-row items-center gap-2 space-y-0 text-start shrink-0">
                     <Button variant="ghost" size="icon" onClick={onClose} className="touch-target shrink-0 mt-0 h-8 w-8">
-                        <ArrowLeft className="h-5 w-5 text-secondary rtl:-scale-x-100" />
+                        <ArrowLeft className="h-5 w-5 text-foreground/85 rtl:-scale-x-100" />
                         <span className="sr-only">{t("Back")}</span>
                     </Button>
                     <DialogTitle>{t("Edit Labels")}</DialogTitle>

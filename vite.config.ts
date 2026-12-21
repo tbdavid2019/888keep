@@ -119,6 +119,8 @@ export default defineConfig(({ mode }) => {
           },
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
           globPatterns: ["**/*.{js,css,html,svg,ico,png,woff2}"],
           // config.js is rewritten at every start of the self-hosted container,
           // so it is fetched fresh (below), never served from the precache.

@@ -25,7 +25,7 @@
 ### 優化與修復（Changed & Performance）
 - **修復編輯器內巢狀彈窗與浮層被 `NoteEditor` (`z-[52]`) 遮擋與工具列圖示過淺問題**：
   - 修復從記事編輯器底部工具列開啟手動標籤選擇（`NoteLabels`）、筆記資訊（`FileInfo`）、繪圖記事（`DrawingDialog`）、顏色挑選（`PopoverContent`）、分享／複製選單（`DropdownMenuContent`）、提示文字（`TooltipContent`）與確認視窗（`AlertDialog`）時因預設 `z-50` 低於編輯器 `z-[52]` 導致畫面被蓋住無法操作的情況：新增 `DialogContent` 的 `overlayClassName` 屬性並統一調整為 `z-[60]`（巢狀對話框）、`z-[70]`（Popover / Dropdown）、`z-[75]`（Tooltip）與 `z-[80]`（AlertDialog）。
-  - 提升 `NoteEditor`、`InlineNoteCreator`、`UndoRedoButtons`、`NoteLabels` 與 `FileInfo` 工具列／操作圖示對比度：將原本在亮色背景過淺的 `text-secondary`（88% 淺灰）調整為 `text-foreground/75`（disabled 狀態清楚降階為低不透明度），確保未 hover 前即可清楚辨識所有可點擊按鈕。
+  - 提升全站工具列與所有對話框返回按鈕圖示對比度：將原本在淺色背景過淺的 `text-secondary`（88% 淺灰）全面替換為高對比的 `text-foreground/85`（涵蓋 `NoteEditor`、`InlineNoteCreator`、`UndoRedoButtons`、`NoteLabels`、`FileInfo`、`NoteCard` 選取圓框及全部設定／同步／密碼／說明對話框返回箭頭），並於 `vite.config.ts` 啟用 Workbox `skipWaiting` 與 `clientsClaim`，讓重新載入頁面時能即時切換至最新前端資源。
 - **標題與內文視覺區隔及關閉轉場防閃爍優化**：
   - `NoteEditor`、`InlineNoteCreator` 與 `NoteCard`（有標題時）標題列下方加入淡雅分隔線（`border-foreground/[0.06..0.08]`）與微調間距，在亮色、暗色與所有筆記底色下皆能清楚區分標題與內文。
   - 修復 `container-transform.ts`、`NoteEditor.tsx`、`globals.css` 與 `Index.tsx` 關閉記事本時的疊層交叉閃爍與 **雙重閃爍（Double-Close Bounce）** 問題：修正 `handleEditorClose()` 清除網址參數時因 React Router transition 延遲導致 `routeNoteId` 短暫把對話框重開再關閉（`closed → open → closed`）的競態，並以實體幽靈層（`z-51`, `opacity: 1`）承接關閉縮小動畫，確保全程單次平滑收合。

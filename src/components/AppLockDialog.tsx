@@ -274,7 +274,7 @@ const AppLockDialog: React.FC<AppLockDialogProps> = ({ isOpen, onClose }) => {
                 <>
                     <DialogHeader className="flex flex-row items-center gap-2 space-y-0 text-start">
                         <Button variant="ghost" size="icon" onClick={() => setIsSettingPin(false)} className="touch-target shrink-0 mt-0 h-8 w-8">
-                            <ArrowLeft className="h-5 w-5 text-secondary rtl:-scale-x-100" />
+                            <ArrowLeft className="h-5 w-5 text-foreground/85 rtl:-scale-x-100" />
                             <span className="sr-only">{t("Back")}</span>
                         </Button>
                         <DialogTitle>{t("Set App Lock PIN")}</DialogTitle>
@@ -331,7 +331,7 @@ const AppLockDialog: React.FC<AppLockDialogProps> = ({ isOpen, onClose }) => {
                 <>
                     <DialogHeader className="flex flex-row items-center gap-2 space-y-0 text-start">
                         <Button variant="ghost" size="icon" onClick={() => setConfirmFor(null)} className="touch-target shrink-0 mt-0 h-8 w-8">
-                            <ArrowLeft className="h-5 w-5 text-secondary rtl:-scale-x-100" />
+                            <ArrowLeft className="h-5 w-5 text-foreground/85 rtl:-scale-x-100" />
                             <span className="sr-only">{t("Back")}</span>
                         </Button>
                         <DialogTitle>{t("Confirm Your PIN")}</DialogTitle>
@@ -375,7 +375,7 @@ const AppLockDialog: React.FC<AppLockDialogProps> = ({ isOpen, onClose }) => {
                 <>
                     <DialogHeader className="flex flex-row items-center gap-2 space-y-0 text-start">
                         <Button variant="ghost" size="icon" onClick={() => setIsChangingPin(false)} className="touch-target shrink-0 mt-0 h-8 w-8">
-                            <ArrowLeft className="h-5 w-5 text-secondary rtl:-scale-x-100" />
+                            <ArrowLeft className="h-5 w-5 text-foreground/85 rtl:-scale-x-100" />
                             <span className="sr-only">{t("Back")}</span>
                         </Button>
                         <DialogTitle>{t("Change App Lock PIN")}</DialogTitle>
@@ -443,7 +443,7 @@ const AppLockDialog: React.FC<AppLockDialogProps> = ({ isOpen, onClose }) => {
             <>
                 <DialogHeader className="flex flex-row items-center gap-2 space-y-0 text-start">
                     <Button variant="ghost" size="icon" onClick={onClose} className="touch-target shrink-0 mt-0 h-8 w-8">
-                        <ArrowLeft className="h-5 w-5 text-secondary rtl:-scale-x-100" />
+                        <ArrowLeft className="h-5 w-5 text-foreground/85 rtl:-scale-x-100" />
                         <span className="sr-only">{t("Back")}</span>
                     </Button>
                     <DialogTitle>{t("App Lock & Biometrics")}</DialogTitle>
