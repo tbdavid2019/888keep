@@ -1194,9 +1194,20 @@ const Index = () => {
     await saveNote(updatedNote);
   };
 
-  const uniqueTags = useMemo(() => {
-    const noteTags = notes.flatMap((note) => note.tags);
-    return Array.from(new Set([...noteTags, ...customTags])).sort();
+  const { uniqueTags, tagCounts } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const note of notes) {
+      if (note.isDeleted) continue;
+      for (const tag of new Set(note.tags)) {
+        counts[tag] = (counts[tag] ?? 0) + 1;
+      }
+    }
+    const all = Array.from(new Set([...Object.keys(counts), ...customTags]));
+    all.sort((a, b) => {
+      const diff = (counts[b] ?? 0) - (counts[a] ?? 0);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
+    return { uniqueTags: all, tagCounts: counts };
   }, [notes, customTags]);
 
   const deferredSearchTerm = useDeferredValue(searchTerm);
@@ -1291,6 +1302,51 @@ const Index = () => {
     setNotes((prev) => prev.map((note) => updatedById.get(note.id) ?? note));
     triggerEditAutoSyncRef.current();
   }, [trackWrite]);
+
+  const handleClearAllTags = useCallback(async () => {
+    const now = Date.now();
+    const removedTags = new Set<string>(customTags);
+    const clearedNotes: Note[] = [];
+
+    for (const note of notesRef.current) {
+      if (note.tags.length > 0) {
+        for (const tName of note.tags) removedTags.add(tName);
+        clearedNotes.push({ ...note, tags: [], updatedAt: now });
+      }
+    }
+
+    if (clearedNotes.length > 0) {
+      try {
+        await trackWrite(localSaveNotesBatch(clearedNotes));
+      } catch (error) {
+        try {
+          const truthNotes = await loadNotes();
+          setNotes(truthNotes);
+        } catch {
+          setDbUnavailable(true);
+        }
+        throw error;
+      }
+      const clearedById = new Map(clearedNotes.map((n) => [n.id, n]));
+      setNotes((prev) => prev.map((n) => clearedById.get(n.id) ?? n));
+    }
+
+    for (const tag of removedTags) {
+      recordTagChange(tag, true);
+    }
+    setCustomTags([]);
+
+    if (selectedTag && selectedTag !== "archive" && selectedTag !== "bin") {
+      setSelectedTag(null);
+      setSearchParams((prev) => {
+        if (!prev.has("tag")) return prev;
+        const next = new URLSearchParams(prev);
+        next.delete("tag");
+        return next;
+      }, { replace: true });
+    }
+    triggerEditAutoSyncRef.current();
+  }, [customTags, selectedTag, setSearchParams, trackWrite]);
   const selectedIdsRef = useRef(selectedNoteIds);
   useEffect(() => { selectedIdsRef.current = selectedNoteIds; }, [selectedNoteIds]);
   const isNoteSelected = useCallback((id: string) => selectedIdsRef.current.has(id), []);
@@ -2471,6 +2527,7 @@ const Index = () => {
             </div>
             <SidebarNav
               uniqueTags={uniqueTags}
+              tagCounts={tagCounts}
               onClose={() => setIsSheetOpen(false)}
               onEditLabels={() => setIsEditLabelsOpen(true)}
               onBatchAiTag={aiEnabled ? () => setIsBatchAiTagOpen(true) : undefined}
@@ -2541,9 +2598,11 @@ const Index = () => {
               open={isBatchAiTagOpen}
               onOpenChange={setIsBatchAiTagOpen}
               viewNotes={filteredNotes}
+              allNotes={notes.filter((n) => !n.isDeleted)}
               selectedNotes={notes.filter((n) => selectedNoteIds.has(n.id))}
               existingTags={uniqueTags}
               onApplyNoteTags={handleApplyBatchTags}
+              onClearAllTags={handleClearAllTags}
               onComplete={() => {
                 handleClearSelection();
               }}
@@ -2586,6 +2645,7 @@ const Index = () => {
             <DesktopSidebar
               collapsed={isSidebarCollapsed}
               uniqueTags={uniqueTags}
+              tagCounts={tagCounts}
               onEditLabels={() => setIsEditLabelsOpen(true)}
               onBatchAiTag={aiEnabled ? () => setIsBatchAiTagOpen(true) : undefined}
             />

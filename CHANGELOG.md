@@ -17,9 +17,10 @@
   - 新增 `src/lib/drawing-canvas.test.ts` 單元測試涵蓋筆刷設定、歷史步數裁切、多工具路徑繪製與紙張樣式渲染。
 - **筆記路由直達（Deep Linking）**：
   - `App.tsx` 與 `Index.tsx` 支援雙向網址同步：點擊筆記卡片即更新為 `/?note=<id>`（保留 `?tag=` 篩選條件），支援瀏覽器「上一頁」返回關閉編輯器、重新整理／貼上直連網址（`/?note=<id>` 與 `/note/<id>`）直接開啟對應筆記。
-- **AI 批次自動標籤（Batch AI Auto-Tagging）**：
-  - Worker 新增 `POST /api/ai/hashtags/batch` 端點（單次最多分類 10 篇、截取標題 160 字／內文 400 字以節省 Token，並於全數遭遇限流時回傳真實 `HTTP 429`）。
-  - 新增 `BatchAiTagDialog`（`src/components/BatchAiTagDialog.tsx`）與純本地零額度預分類器 `src/lib/local-auto-tag.ts`（搭配 `src/lib/local-auto-tag.test.ts` 單元測試）：可由左側邊欄「AI 批次標籤」、多選工具列 `SelectionActionBar` 與「AI 筆記助手」開啟；支援先以 **0 次 AI 請求** 依既有標籤與關鍵字免費歸類，再對剩餘筆記執行 AI 批次標籤（顯示預估請求數、每批 10 篇僅取前 350 字、批間冷卻 1.5 秒、嚴格限制單篇 Fallback 並於 HTTP 429 立即停止以保護免費額度）。
+- **兩階段「封閉式分類表」AI 批次自動分類（Two-Phase Closed-Taxonomy）**：
+  - Worker 新增 `POST /api/ai/hashtags/taxonomy` 端點（僅需 **1 次請求**抽樣筆記標題規劃 6～15 個固定高層大分類），並強化 `POST /api/ai/hashtags/batch` 支援 `strictTaxonomy` 嚴格模式與伺服器端白名單強制過濾（強制將輸出對應回鎖定清單並限制每篇 1～2 個分類，嚴禁 AI 自創零散專有名詞或第 N+1 個新標籤）。
+  - `BatchAiTagDialog`（`src/components/BatchAiTagDialog.tsx`）改版為「**Step 1：AI 建議／編輯鎖定 8～15 個主分類 → Step 2：鎖定清單嚴格分類**」雙階段流程，提供 **一鍵清空全部現有標籤**、**覆蓋重分選項**、以及尊重鎖定清單的純本地零額度預分類器 `src/lib/local-auto-tag.ts`（`strictOnly` 模式與單元測試）。
+  - `SidebarNav` 與 `Index.tsx` 左側邊欄標籤改為依 **筆記數量由多到少排序** 並顯示數量計數，快速區分主要分類與冷門標籤。
 
 ### 優化與修復（Changed & Performance）
 - **標題與內文視覺區隔及關閉轉場防閃爍優化**：

@@ -75,9 +75,30 @@ export const generateNoteHashtags = (payload: {
         body: JSON.stringify(payload),
     });
 
+export const generateTagTaxonomy = (payload: {
+    notes: { title: string; preview?: string }[];
+    existingTags?: string[];
+    targetCount?: number;
+    locale?: string;
+}) =>
+    apiJson<{
+        ok?: boolean;
+        categories?: string[];
+        providerUsed?: string;
+        modelUsed?: string;
+        fallbacksTried?: number;
+        error?: string;
+    }>("/api/ai/hashtags/taxonomy", {
+        method: "POST",
+        body: JSON.stringify(payload),
+    });
+
 export const generateBatchNoteHashtags = (payload: {
     items: { id: string; title: string; content: string }[];
     existingTags?: string[];
+    allowedTags?: string[];
+    strictTaxonomy?: boolean;
+    maxTagsPerNote?: number;
     locale?: string;
 }) =>
     apiJson<{

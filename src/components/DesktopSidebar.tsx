@@ -34,6 +34,7 @@ function loadWidth(): number {
 interface DesktopSidebarProps {
   collapsed: boolean;
   uniqueTags: string[];
+  tagCounts?: Record<string, number>;
   onEditLabels: () => void;
   onBatchAiTag?: () => void;
 }
@@ -48,7 +49,7 @@ interface DesktopSidebarProps {
  * like Google Keep on the web. When expanded, the outer (end) edge can be dragged
  * (or moved with the arrow keys) to resize.
  */
-const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ collapsed, uniqueTags, onEditLabels, onBatchAiTag }) => {
+const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ collapsed, uniqueTags, tagCounts, onEditLabels, onBatchAiTag }) => {
   const [width, setWidth] = useState(loadWidth);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -108,7 +109,7 @@ const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ collapsed, uniqueTags, 
           collapsed ? "w-[72px] hover:w-[var(--sidebar-width)] hover:shadow-elevation-2" : "w-[var(--sidebar-width)]"
         )}
       >
-        <SidebarNav uniqueTags={uniqueTags} onEditLabels={onEditLabels} onBatchAiTag={onBatchAiTag} collapsed={collapsed} />
+        <SidebarNav uniqueTags={uniqueTags} tagCounts={tagCounts} onEditLabels={onEditLabels} onBatchAiTag={onBatchAiTag} collapsed={collapsed} />
       </div>
 
       {!collapsed && (

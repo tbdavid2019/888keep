@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 interface SidebarNavProps {
   uniqueTags: string[];
+  tagCounts?: Record<string, number>;
   onClose?: () => void;
   onEditLabels?: () => void;
   onBatchAiTag?: () => void;
@@ -24,10 +25,18 @@ const itemClass =
 const selectedClass =
   "bg-brand-container text-brand-container-foreground hover:bg-brand-container/90";
 
-const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, onClose, onEditLabels, onBatchAiTag, collapsed = false }) => {
+const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, tagCounts, onClose, onEditLabels, onBatchAiTag, collapsed = false }) => {
   const [searchParams] = useSearchParams();
   const selectedTag = searchParams.get("tag");
   const { tVault } = useVaultLocale();
+
+  const sortedTags = React.useMemo(() => {
+    if (!tagCounts) return uniqueTags;
+    return [...uniqueTags].sort((a, b) => {
+      const diff = (tagCounts[b] ?? 0) - (tagCounts[a] ?? 0);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
+  }, [uniqueTags, tagCounts]);
 
   const handleNavigation = () => {
     if (onClose) {
@@ -68,7 +77,9 @@ const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, onClose, onEditLabe
     >
       {navItem("/", <Lightbulb />, t("Notes"), !selectedTag)}
 
-      {uniqueTags.map((tag) => (
+      {sortedTags.map((tag) => {
+        const count = tagCounts?.[tag];
+        return (
         <Button
           key={tag}
           variant="ghost"
@@ -83,9 +94,20 @@ const SidebarNav: React.FC<SidebarNavProps> = ({ uniqueTags, onClose, onEditLabe
           <Link to={`/?tag=${encodeURIComponent(tag)}`} draggable={false} title={tag} aria-label={collapsed ? tag : undefined}>
             <Tag />
             <span dir="auto" className={labelClass}>{tag}</span>
+            {typeof count === "number" && count > 0 && (
+              <span
+                className={cn(
+                  "ms-2 text-xs tabular-nums text-muted-foreground shrink-0 transition-opacity duration-md3-short4",
+                  collapsed && "opacity-0 group-hover/sidebar:opacity-100",
+                )}
+              >
+                {count}
+              </span>
+            )}
           </Link>
         </Button>
-      ))}
+        );
+      })}
 
       {onEditLabels && (
         <Button

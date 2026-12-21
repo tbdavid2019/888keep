@@ -47,4 +47,34 @@ describe("suggestLocalTags (zero-quota local pre-tagger)", () => {
     );
     expect(tags).not.toContain("Docker");
   });
+
+  it("enforces strictOnly taxonomy by never inventing unlisted labels", () => {
+    const tags = suggestLocalTags(
+      {
+        title: "OpenAI API & Telegram setup",
+        content: "<p>ssh root@10.0.0.1</p>",
+        tags: [],
+      },
+      ["AI工具", "工作專案"],
+      "zh-TW",
+      { strictOnly: true, maxTags: 2 },
+    );
+    expect(tags).toEqual(["AI工具"]);
+    expect(tags).not.toContain("Telegram");
+    expect(tags).not.toContain("SSH伺服器");
+  });
+
+  it("retains matching locked taxonomy tags when ignoreExistingTags is true", () => {
+    const tags = suggestLocalTags(
+      {
+        title: "OpenAI API & LLM notes",
+        content: "<p>Prompt engineering</p>",
+        tags: ["AI工具", "舊的零散標籤"],
+      },
+      ["AI工具", "工作專案"],
+      "zh-TW",
+      { strictOnly: true, ignoreExistingTags: true, maxTags: 2 },
+    );
+    expect(tags).toEqual(["AI工具"]);
+  });
 });

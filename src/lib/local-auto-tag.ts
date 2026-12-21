@@ -49,20 +49,25 @@ const toPlainText = (html: string): string => {
 };
 
 /**
- * Generates up to 4 tags locally with zero LLM / server requests by matching
- * existing user labels and common technical/life keyword patterns.
+ * Generates up to `maxTags` tags locally with zero LLM / server requests by matching
+ * user labels and common keyword patterns. When `strictOnly` is true, only tags
+ * present in `existingTags` are allowed to be returned (never inventing new labels).
  */
 export const suggestLocalTags = (
   note: Pick<Note, "title" | "content" | "tags">,
   existingTags: string[],
   locale: string,
+  options?: { strictOnly?: boolean; ignoreExistingTags?: boolean; maxTags?: number },
 ): string[] => {
   const plainBody = toPlainText(note.content || "").slice(0, 1500);
   const haystack = `${note.title || ""}\n${plainBody}`;
   if (!haystack.trim()) return [];
 
+  const strictOnly = Boolean(options?.strictOnly);
+  const maxTags = Math.min(4, Math.max(1, options?.maxTags ?? (strictOnly ? 2 : 4)));
   const found: string[] = [];
-  const seenLower = new Set(note.tags.map((t) => t.toLowerCase()));
+  const seenLower = new Set(options?.ignoreExistingTags ? [] : note.tags.map((t) => t.toLowerCase()));
+  const allowedByLower = new Map(existingTags.map((t) => [t.trim().toLowerCase(), t.trim()]));
 
   const addTag = (tag: string) => {
     const clean = tag.trim();
@@ -71,22 +76,29 @@ export const suggestLocalTags = (
     found.push(clean);
   };
 
-  // 1. Prefer reusing user's existing labels first
+  // 1. Prefer reusing user's existing / locked labels first
   for (const tag of existingTags) {
-    if (found.length >= 4) break;
+    if (found.length >= maxTags) break;
     if (matchesExistingTag(haystack, tag)) {
       addTag(tag);
     }
   }
 
-  // 2. Apply built-in keyword rules
+  // 2. Apply built-in keyword rules (in strictOnly mode, map only into locked labels)
   const isEn = locale === "en";
   for (const rule of LOCAL_TAG_RULES) {
-    if (found.length >= 4) break;
-    if (rule.pattern.test(haystack)) {
-      addTag(isEn ? rule.en : rule.zhTW);
+    if (found.length >= maxTags) break;
+    if (!rule.pattern.test(haystack)) continue;
+    const candidate = isEn ? rule.en : rule.zhTW;
+    if (strictOnly) {
+      const canonical =
+        allowedByLower.get(rule.zhTW.toLowerCase()) ??
+        allowedByLower.get(rule.en.toLowerCase());
+      if (canonical) addTag(canonical);
+    } else {
+      addTag(candidate);
     }
   }
 
-  return found.slice(0, 4);
+  return found.slice(0, maxTags);
 };
