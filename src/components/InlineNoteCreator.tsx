@@ -37,11 +37,14 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import CharacterCount from "@tiptap/extension-character-count";
 import {
+  AutoDetectUrlLinks,
+  AUTO_DETECT_URL_META,
   CustomLink,
   HardBreakOnEnter,
   LINK_OPTIONS,
-  handleInvalidLinkClick,
+  handleEditorLinkClick,
 } from "@/lib/editor-extensions";
+import { useUrlDetectionEnabled } from "@/lib/url-detection-setting";
 import NoteColorPicker from "@/components/NoteColorPicker";
 import UndoRedoButtons from "@/components/UndoRedoButtons";
 import { useChecklistHistory } from "@/hooks/use-checklist-history";
@@ -162,6 +165,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
   const [isDrawingOpen, setIsDrawingOpen] = useState(false);
   const [showFormatting, setShowFormatting] = useState(false);
   const { tVault } = useVaultLocale();
+  const [detectUrls] = useUrlDetectionEnabled();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -177,6 +181,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
       // A function, so it follows a change of language.
       Placeholder.configure({ placeholder: () => t("Take a note...") }),
       CustomLink.configure(LINK_OPTIONS),
+      AutoDetectUrlLinks,
       CharacterCount.configure({ limit: BODY_MAX }),
       HardBreakOnEnter,
     ],
@@ -189,12 +194,18 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
       // A pasted image becomes an attachment (see clipboard-images.ts).
       handlePaste: (_view, event) =>
         handleImagePaste(event, (pasted) => pastedImagesRef.current(pasted)),
-      handleClick: handleInvalidLinkClick,
+      handleClick: handleEditorLinkClick,
     },
     onUpdate: ({ editor }) => {
       setBody(editor.getHTML());
     },
   });
+
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) {
+      editor.view.dispatch(editor.state.tr.setMeta(AUTO_DETECT_URL_META, detectUrls));
+    }
+  }, [editor, detectUrls]);
 
   // True when the editor holds no visible text (an empty editor still
   // serialises to "<p></p>", so the HTML string can't be tested directly).

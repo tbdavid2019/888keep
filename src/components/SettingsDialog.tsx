@@ -10,6 +10,9 @@ import {
 import { safeRandomUUID } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { useUrlDetectionEnabled } from "@/lib/url-detection-setting";
+import { useVaultLocale } from "@/lib/vault-i18n";
 import { useTheme } from "@/context/theme-provider";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -33,6 +36,7 @@ import {
   Bot,
   Power,
   KeyRound,
+  Link2,
 } from "lucide-react";
 import SyncDialog from "./SyncDialog";
 import LanguageSettings from "./LanguageSettings";
@@ -91,6 +95,8 @@ interface SettingsDialogProps {
 
 const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose, notes, onImportNotes, aiBridge }) => {
   const { theme, setTheme } = useTheme();
+  const { tVault } = useVaultLocale();
+  const [detectUrls, setDetectUrls] = useUrlDetectionEnabled();
   const [widgetTheme, setWidgetThemeState] = useState<WidgetTheme>(getWidgetTheme);
   const [isSyncDialogOpen, setIsSyncDialogOpen] = useState(false);
   const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(false);
@@ -451,6 +457,23 @@ PIN code: ${pinCode || 'Not set'}`;
             </div>
 
             <LanguageSettings />
+
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/50 px-3.5 py-3">
+              <div className="space-y-0.5 min-w-0">
+                <Label htmlFor="detect-urls-switch" className="text-sm font-medium cursor-pointer flex items-center gap-2">
+                  <Link2 className="h-4 w-4 text-foreground/85 shrink-0" aria-hidden="true" />
+                  <span>{tVault("settings.detectUrls")}</span>
+                </Label>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {tVault("settings.detectUrlsDesc")}
+                </p>
+              </div>
+              <Switch
+                id="detect-urls-switch"
+                checked={detectUrls}
+                onCheckedChange={setDetectUrls}
+              />
+            </div>
 
             {Capacitor.isNativePlatform() && (
               <div className="flex flex-col gap-2 mt-4">

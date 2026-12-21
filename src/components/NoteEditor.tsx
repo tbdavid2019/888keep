@@ -21,7 +21,7 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Upload, Bell, Info, Palette, Copy, Share2, Sparkles, Loader2, Brush } from "lucide-react";
+import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Upload, Bell, Info, Palette, Copy, Share2, Sparkles, Loader2, Brush, Link2 } from "lucide-react";
 import DrawingDialog from "@/components/DrawingDialog";
 import { generateNoteHashtags } from "@/lib/ai-client";
 import { getRuntimeConfig } from "@/lib/runtime-config";
@@ -72,7 +72,8 @@ import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import CharacterCount from '@tiptap/extension-character-count'
-import { CustomLink, handleInvalidLinkClick, HardBreakOnEnter, LINK_OPTIONS } from "@/lib/editor-extensions"
+import { AutoDetectUrlLinks, AUTO_DETECT_URL_META, CustomLink, handleEditorLinkClick, HardBreakOnEnter, LINK_OPTIONS } from "@/lib/editor-extensions"
+import { useUrlDetectionEnabled } from "@/lib/url-detection-setting";
 import { clearEditorHistory, loadEditorContent } from "@/lib/editor-history"
 import { LinkHighlightedTextarea } from "@/components/LinkHighlightedTextarea"
 import { TITLE_MAX, BODY_MAX, IMAGES_PER_NOTE_MAX } from "../lib/note-limits"
@@ -148,6 +149,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     const currentNoteKey = isOpen ? (initialNote?.id ?? "__new__") : null;
     const isGeneratingTags = generatingNoteKey !== null && generatingNoteKey === currentNoteKey;
     const { locale, tVault } = useVaultLocale();
+    const [detectUrls, setDetectUrls] = useUrlDetectionEnabled();
     const aiEnabled = Boolean(getRuntimeConfig().aiEnabled);
     useEffect(() => {
         editorSessionRef.current += 1;
@@ -303,6 +305,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                 placeholder: () => t("Take a note..."),
             }),
             CustomLink.configure(LINK_OPTIONS),
+            AutoDetectUrlLinks,
             CharacterCount.configure({ limit: BODY_MAX }),
             HardBreakOnEnter,
         ],
@@ -317,7 +320,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
             },
             // A pasted image becomes an attachment (see clipboard-images.ts).
             handlePaste: (_view, event) => handleImagePaste(event, (pasted) => pastedImagesRef.current(pasted)),
-            handleClick: handleInvalidLinkClick,
+            handleClick: handleEditorLinkClick,
         },
         onUpdate: ({ editor }) => {
             const html = editor.getHTML();
@@ -325,6 +328,12 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
             setContent(html);
         },
     });
+
+    useEffect(() => {
+        if (editor && !editor.isDestroyed) {
+            editor.view.dispatch(editor.state.tr.setMeta(AUTO_DETECT_URL_META, detectUrls));
+        }
+    }, [editor, detectUrls]);
 
     const prevInitialNoteIdRef = useRef<string | undefined>(undefined);
 
@@ -1396,7 +1405,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
 
                     {/* Footer */}
                     <DialogFooter className="flex flex-row items-center justify-between sm:justify-between p-2 border-t border-border shrink-0">
-                        <div className="flex gap-1 sm:gap-2">
+                        <div className="flex flex-wrap gap-0.5 sm:gap-2">
                             <Tooltip>
                                 <TooltipTrigger asChild>
                                     <Button variant="ghost" size="icon" disabled={isDeleted} onClick={() => { expectExternalActivity(); fileInputRef.current?.click(); }} className="text-foreground/85">
@@ -1516,6 +1525,28 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                     </Button>
                                 </TooltipTrigger>
                                 <TooltipContent><p>{t("Note Info")}</p></TooltipContent>
+                            </Tooltip>
+
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-pressed={detectUrls}
+                                        className={cn(
+                                            "text-foreground/85",
+                                            detectUrls && "bg-brand-container text-brand-container-foreground",
+                                        )}
+                                        onClick={() => setDetectUrls(!detectUrls)}
+                                    >
+                                        <Link2 className="h-5 w-5" />
+                                        <span className="sr-only">{tVault("settings.detectUrls")}</span>
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>{detectUrls ? tVault("editor.detectUrlsOn") : tVault("editor.detectUrlsOff")}</p>
+                                </TooltipContent>
                             </Tooltip>
 
                         </div>

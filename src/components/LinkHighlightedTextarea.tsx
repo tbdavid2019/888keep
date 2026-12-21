@@ -1,54 +1,36 @@
 import React, { useRef, useLayoutEffect } from 'react';
 import { queueAutosize } from '@/lib/autosize';
-
-const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
-const trailingPunctuationRegex = /[.,;:!?)\]}'"]+$/;
+import { findDetectedUrlsInText } from '@/lib/url-detect';
+import { useUrlDetectionEnabled } from '@/lib/url-detection-setting';
 
 function renderTextWithLinks(text: string) {
     if (!text) return null;
+    const matches = findDetectedUrlsInText(text);
+    if (matches.length === 0) return text;
+
     const elements: React.ReactNode[] = [];
     let lastIndex = 0;
-    let match: RegExpExecArray | null;
 
-    urlRegex.lastIndex = 0;
-    while ((match = urlRegex.exec(text)) !== null) {
-        if (match.index > lastIndex) {
+    for (const match of matches) {
+        if (match.start > lastIndex) {
             elements.push(
-                <span key={`text-${lastIndex}`}>{text.substring(lastIndex, match.index)}</span>
+                <span key={`text-${lastIndex}`}>{text.substring(lastIndex, match.start)}</span>
             );
         }
-
-        let rawUrl = match[0];
-        const punctMatch = rawUrl.match(trailingPunctuationRegex);
-        let punctuation = "";
-        if (punctMatch) {
-            punctuation = punctMatch[0];
-            rawUrl = rawUrl.slice(0, -punctuation.length);
-        }
-
-        const href = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(rawUrl)
-            ? rawUrl
-            : `https://${rawUrl}`;
 
         elements.push(
             <a
-                key={`link-${match.index}`}
-                href={href}
+                key={`link-${match.start}`}
+                href={match.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline pointer-events-auto cursor-pointer text-inherit"
+                className="underline decoration-info/60 text-info hover:text-info/80 pointer-events-auto cursor-pointer"
             >
-                {rawUrl}
+                {match.rawUrl}
             </a>
         );
 
-        if (punctuation) {
-            elements.push(
-                <span key={`punct-${match.index + rawUrl.length}`}>{punctuation}</span>
-            );
-        }
-
-        lastIndex = match.index + match[0].length;
+        lastIndex = match.end;
     }
 
     if (lastIndex < text.length) {
@@ -68,6 +50,7 @@ export const LinkHighlightedTextarea = React.forwardRef<HTMLTextAreaElement, Lin
     ({ value, className, onChange, placeholder, ...props }, ref) => {
         const localRef = useRef<HTMLTextAreaElement>(null);
         const textareaRef = (ref as React.MutableRefObject<HTMLTextAreaElement>) || localRef;
+        const [detectUrls] = useUrlDetectionEnabled();
 
         useLayoutEffect(() => {
             queueAutosize(textareaRef.current);
@@ -88,8 +71,10 @@ export const LinkHighlightedTextarea = React.forwardRef<HTMLTextAreaElement, Lin
                 >
                     {!value && placeholder ? (
                         <span className="text-muted-foreground">{placeholder}</span>
-                    ) : (
+                    ) : detectUrls ? (
                         renderTextWithLinks(value)
+                    ) : (
+                        value
                     )}
                     {/* Add a zero-width space at the end to ensure empty lines render properly */}
                     &#8203;

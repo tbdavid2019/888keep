@@ -7,6 +7,10 @@
 ## 2026-12-21
 
 ### 新增（Added）
+- **檢視筆記自動偵測 URL 開關（預設開啟）**：
+  - 新增共用純文字 URL 偵測器 `src/lib/url-detect.ts` 與偏好設定儲存 `src/lib/url-detection-setting.ts`（`localStorage` 預設開啟，可隨時切換）。
+  - 於 TipTap 編輯器擴充 [src/lib/editor-extensions.ts](file:///Users/david/Documents/git/tbdavid2019/888keep/src/lib/editor-extensions.ts) 加入純顯示層 ProseMirror `Decoration` 外掛 `AutoDetectUrlLinks` 與安全點擊開啟處理 `handleEditorLinkClick`（僅對未編輯過筆記做視覺裝飾、絕不改寫筆記內容或觸發無效同步），並讓清單編輯元件 `LinkHighlightedTextarea` 共用相同偵測器與開關狀態。
+  - 在 `NoteEditor` 底部工具列新增一鍵切換按鈕（`Link2`）並於 `SettingsDialog` 新增開關控制，方便使用者依情境開啟點擊開啟連結或關閉以專心選取編輯網址文字；同步新增 `src/lib/url-detect.test.ts` 單元測試與雙語文案。
 - **API Token 輪換（Rotate）機制與自訂有效期限**：
   - Worker 新增 `POST /api/auth/tokens/:id/rotate` 端點（`worker/agent.js`），支援以 D1 原子交易（`env.DB.batch`）輪換 API Token，可選擇「立即作廢舊 Token」或「保留 1～168 小時寬限期（如 24 小時平滑切換）」，並支援沿用原有效期限、presets（7／30／90／365 天／永不過期）或 1～3,650 天自訂有效期限。
   - 前端 `ApiTokensPanel`（`src/components/ApiTokensPanel.tsx`）與 `passkey-client.ts` 新增輪換確認對話框、自訂天數欄位、Token 效期狀態標籤（已過期／即將到期）與雙語翻譯（`src/lib/vault-i18n.ts`）。
