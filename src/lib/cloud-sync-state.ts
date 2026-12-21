@@ -1,5 +1,6 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 import { useEffect, useState } from "react";
+import { getStoredVaultSpace, spaceScopedKey, type VaultSpace } from "@/lib/space-storage";
 
 export type CloudSyncProvider = "google-drive" | "onedrive" | "dropbox" | "webdav" | "cloudflare";
 
@@ -37,11 +38,12 @@ export const getCloudSyncState = (provider: CloudSyncProvider): boolean => {
 };
 
 const LOCAL_DIRTY_STORAGE_KEY = "888keep-has-local-edits";
+const dirtyStorageKey = (space?: VaultSpace) => spaceScopedKey(LOCAL_DIRTY_STORAGE_KEY, space);
 let syncSessionEpoch = 0;
 let syncSessionAbortController = new AbortController();
 let postSwitchCompletedEpoch: number | null = null;
-let inMemoryDirtyToken: string | null = null;
-let dirtyStorageFailed = false;
+const inMemoryDirtyBySpace = new Map<VaultSpace, string | null>();
+const dirtyStorageFailedBySpace = new Map<VaultSpace, boolean>();
 let dirtyTokenSeq = 0;
 
 const newDirtyToken = (): string => {
@@ -52,66 +54,70 @@ const newDirtyToken = (): string => {
     return `${Date.now()}:${dirtyTokenSeq}:${rand}`;
 };
 
-/** Read the shared cross-tab dirty token (`null` when clean, `undefined` when storage is inaccessible). */
-export const getLocalDirtyToken = (): string | null | undefined => {
+/** Read the shared cross-tab dirty token for `space` (`null` when clean, `undefined` when storage is inaccessible). */
+export const getLocalDirtyToken = (space: VaultSpace = getStoredVaultSpace()): string | null | undefined => {
     try {
-        return localStorage.getItem(LOCAL_DIRTY_STORAGE_KEY);
+        return localStorage.getItem(dirtyStorageKey(space));
     } catch {
-        dirtyStorageFailed = true;
+        dirtyStorageFailedBySpace.set(space, true);
         return undefined;
     }
 };
 
-/** Record that a local note, label, or deletion was modified since the last completed cloud sync. */
-export const markLocalVaultDirty = (): string => {
+/** Record that a local note, label, or deletion was modified in `space` since the last completed cloud sync. */
+export const markLocalVaultDirty = (space: VaultSpace = getStoredVaultSpace()): string => {
     const token = newDirtyToken();
-    inMemoryDirtyToken = token;
+    inMemoryDirtyBySpace.set(space, token);
     try {
-        localStorage.setItem(LOCAL_DIRTY_STORAGE_KEY, token);
+        localStorage.setItem(dirtyStorageKey(space), token);
     } catch {
-        dirtyStorageFailed = true;
+        dirtyStorageFailedBySpace.set(space, true);
     }
     return token;
 };
 
-/** True when this browser holds local note/label/delete edits not yet confirmed in cloud sync (fails closed on storage errors). */
-export const hasLocalVaultDirty = (): boolean => {
-    if (inMemoryDirtyToken !== null || dirtyStorageFailed) return true;
+/** True when `space` holds local note/label/delete edits not yet confirmed in cloud sync (fails closed on storage errors). */
+export const hasLocalVaultDirty = (space: VaultSpace = getStoredVaultSpace()): boolean => {
+    if (inMemoryDirtyBySpace.get(space) != null || dirtyStorageFailedBySpace.get(space)) return true;
     try {
-        return localStorage.getItem(LOCAL_DIRTY_STORAGE_KEY) !== null;
+        return localStorage.getItem(dirtyStorageKey(space)) !== null;
     } catch {
-        dirtyStorageFailed = true;
+        dirtyStorageFailedBySpace.set(space, true);
         return true;
     }
 };
 
-/** Unconditionally reset local dirty state during an explicit cache teardown (`clearLocalVaultCache`). */
-export const resetLocalVaultDirty = (): void => {
-    inMemoryDirtyToken = null;
-    dirtyStorageFailed = false;
+/** Unconditionally reset local dirty state for `space` during an explicit cache teardown. */
+export const resetLocalVaultDirty = (space: VaultSpace = getStoredVaultSpace()): void => {
+    inMemoryDirtyBySpace.delete(space);
+    dirtyStorageFailedBySpace.delete(space);
     try {
-        localStorage.removeItem(LOCAL_DIRTY_STORAGE_KEY);
+        localStorage.removeItem(dirtyStorageKey(space));
     } catch {
         // Ignored during barriered cache teardown
     }
 };
 
-/** Clear local dirty state only when the shared dirty token still matches `expectedToken` (preserving sibling-tab or newer edits). */
-export const clearLocalVaultDirtyIfClean = (expectedToken: string | null | undefined): void => {
+/** Clear local dirty state for `space` only when the shared dirty token still matches `expectedToken`. */
+export const clearLocalVaultDirtyIfClean = (
+    expectedToken: string | null | undefined,
+    space: VaultSpace = getStoredVaultSpace(),
+): void => {
     if (expectedToken === undefined) return;
-    if (inMemoryDirtyToken !== null && inMemoryDirtyToken !== expectedToken) {
+    const mem = inMemoryDirtyBySpace.get(space) ?? null;
+    if (mem !== null && mem !== expectedToken) {
         return;
     }
     try {
-        const current = localStorage.getItem(LOCAL_DIRTY_STORAGE_KEY);
+        const current = localStorage.getItem(dirtyStorageKey(space));
         if (current !== null && current !== expectedToken) {
             return;
         }
-        localStorage.removeItem(LOCAL_DIRTY_STORAGE_KEY);
-        inMemoryDirtyToken = null;
-        dirtyStorageFailed = false;
+        localStorage.removeItem(dirtyStorageKey(space));
+        inMemoryDirtyBySpace.set(space, null);
+        dirtyStorageFailedBySpace.set(space, false);
     } catch {
-        dirtyStorageFailed = true;
+        dirtyStorageFailedBySpace.set(space, true);
     }
 };
 

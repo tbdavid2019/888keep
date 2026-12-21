@@ -7,6 +7,7 @@ import {
   encryptDataWeb,
   decryptDataWeb,
   clearWebCryptoKeys,
+  clearWebSessionMasterKey,
   changeEncryptionKeyWeb,
   exportCloudMasterKeyWeb,
   importCloudMasterKeyWeb,
@@ -26,6 +27,17 @@ import { hasNativeStorage, isDesktopApp } from './platform';
 import { getSyncSessionEpoch, markLocalVaultDirty } from './cloud-sync-state';
 import { desktopNoteStorage } from './desktop-note-storage';
 import { trackPendingWrite } from './pending-writes';
+import { ALL_VAULT_SPACES, getStoredVaultSpace, spaceScopedKey, type VaultSpace } from './space-storage';
+import {
+  idbClearAll,
+  idbClearSpace,
+  idbDeleteNote,
+  idbLoadSpaceNotes,
+  idbPutNote,
+  idbPutNotesBatch,
+  idbReplaceSpaceNotes,
+  isIndexedDbAvailable,
+} from './web-notes-idb';
 
 /** A legacy list-note item, from before checklists moved into markdown content. */
 interface LegacyListItem {
@@ -101,25 +113,169 @@ const NoteStorage = isDesktopApp() ? desktopNoteStorage : registerPlugin<NoteSto
 // "Native" here means the SQLCipher database: Android, iOS and the desktop app.
 const isNative = hasNativeStorage();
 
-// ── Web (localStorage) storage helpers ──────────────────────────────
+// ── Web (IndexedDB + legacy localStorage fallback) storage helpers ─────
 const WEB_NOTES_KEY = "open-keep-notes";
 const CORRUPT_KEY = `${WEB_NOTES_KEY}-corrupt`;
 let webReadFailed = false;   // module-level; blocks writes until reload
+let idbDisabled = false;     // flipped on IDB open/write rejection (e.g. restricted browsing)
 export const isWebReadFailed = () => webReadFailed;
+const canUseIdb = (): boolean => !idbDisabled && isIndexedDbAvailable();
 
-// In-memory cache keyed by the exact raw localStorage string, so repeated
-// saveNote() / loadNotes() calls skip JSON.parse() and parseNote() across
-// hundreds of notes while staying coherent if localStorage changes externally.
-let webRawCache: string | null | undefined = undefined;
-let webParsedCache: StoredNote[] | null = null;
-let parsedNotesRawRef: string | null | undefined = undefined;
-let parsedNotesCache: Note[] | null = null;
+// Per-space in-memory caches hydrated from IndexedDB (or localStorage fallback).
+const webNotesBySpace = new Map<VaultSpace, Map<string, Note>>();
+const hydratedSpaces = new Set<VaultSpace>();
+const hydratingSpacePromises = new Map<VaultSpace, Promise<Map<string, Note>>>();
 
-const invalidateWebNotesCache = () => {
-  webRawCache = undefined;
-  webParsedCache = null;
-  parsedNotesRawRef = undefined;
-  parsedNotesCache = null;
+const invalidateWebNotesCache = (space?: VaultSpace) => {
+  if (space) {
+    webNotesBySpace.delete(space);
+    hydratedSpaces.delete(space);
+  } else {
+    webNotesBySpace.clear();
+    hydratedSpaces.clear();
+  }
+};
+
+const NOTES_SYNC_CHANNEL_NAME = "888keep-notes-sync";
+let notesSyncChannel: BroadcastChannel | null = null;
+const ensureNotesSyncChannel = (): BroadcastChannel | null => {
+  if (isNative || typeof BroadcastChannel === "undefined") return null;
+  if (!notesSyncChannel) {
+    try {
+      notesSyncChannel = new BroadcastChannel(NOTES_SYNC_CHANNEL_NAME);
+      notesSyncChannel.onmessage = (event) => {
+        const msg = event.data as { space?: VaultSpace | "all" } | null;
+        if (!msg?.space) return;
+        invalidateWebNotesCache(msg.space === "all" ? undefined : msg.space);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("notes-updated"));
+        }
+      };
+    } catch {
+      notesSyncChannel = null;
+    }
+  }
+  return notesSyncChannel;
+};
+if (!isNative && typeof window !== "undefined") {
+  ensureNotesSyncChannel();
+}
+const broadcastNotesMutation = (space: VaultSpace | "all"): void => {
+  try {
+    ensureNotesSyncChannel()?.postMessage({ space });
+  } catch {
+    // Ignore channel failures
+  }
+};
+
+/** Clear only transient in-memory crypto key during warm space switches (keeps IndexedDB & localStorage keys intact). */
+export const prepareWebSpaceSwitch = (): void => {
+  clearWebSessionMasterKey();
+};
+
+const readLegacyLocalStorageNotes = (space: VaultSpace): StoredNote[] | null => {
+  const key = spaceScopedKey(WEB_NOTES_KEY, space);
+  const json = localStorage.getItem(key);
+  if (json === null || json === "") return null;
+  let parsed: unknown;
+  try { parsed = JSON.parse(json); }
+  catch { parsed = undefined; }
+  if (!Array.isArray(parsed)) {
+    preserveCorrupt(spaceScopedKey(CORRUPT_KEY, space), json);
+    webReadFailed = true;
+    throw new Error("Local notes storage is unreadable");
+  }
+  return parsed;
+};
+
+const hydrateWebSpace = async (space: VaultSpace): Promise<Map<string, Note>> => {
+  if (hydratedSpaces.has(space)) {
+    return webNotesBySpace.get(space)!;
+  }
+  const existing = hydratingSpacePromises.get(space);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const map = new Map<string, Note>();
+    if (canUseIdb()) {
+      try {
+        const idbRows = await idbLoadSpaceNotes(space);
+        for (const raw of idbRows) {
+          const parsed = parseNote(raw);
+          map.set(parsed.id, parsed);
+        }
+
+        // One-time transparent migration from legacy localStorage JSON -> IndexedDB
+        let legacy: StoredNote[] | null = null;
+        try {
+          legacy = readLegacyLocalStorageNotes(space);
+        } catch (legacyErr) {
+          if (map.size === 0) throw legacyErr;
+          console.warn("Skipping unreadable legacy localStorage blob because IndexedDB already holds notes:", legacyErr);
+          webReadFailed = false;
+        }
+        if (legacy && legacy.length > 0) {
+          const toMigrate: Note[] = [];
+          for (const raw of legacy) {
+            const parsed = parseNote(raw);
+            const cur = map.get(parsed.id);
+            if (!cur || parsed.updatedAt > cur.updatedAt) {
+              map.set(parsed.id, parsed);
+              toMigrate.push(parsed);
+            }
+          }
+          if (toMigrate.length > 0) {
+            await idbPutNotesBatch(space, toMigrate);
+          }
+          try {
+            localStorage.removeItem(spaceScopedKey(WEB_NOTES_KEY, space));
+          } catch {
+            // Ignore cleanup failure after IDB migration succeeded
+          }
+        } else if (legacy && legacy.length === 0) {
+          try {
+            localStorage.removeItem(spaceScopedKey(WEB_NOTES_KEY, space));
+          } catch {
+            // Ignore
+          }
+        }
+
+        webNotesBySpace.set(space, map);
+        hydratedSpaces.add(space);
+        return map;
+      } catch (err) {
+        if (webReadFailed) throw err;
+        console.warn("IndexedDB unavailable; falling back to localStorage:", err);
+        idbDisabled = true;
+        map.clear();
+      }
+    }
+
+    const legacy = readLegacyLocalStorageNotes(space) ?? [];
+    for (const raw of legacy) {
+      const parsed = parseNote(raw);
+      map.set(parsed.id, parsed);
+    }
+    webNotesBySpace.set(space, map);
+    hydratedSpaces.add(space);
+    return map;
+  })();
+
+  hydratingSpacePromises.set(space, task);
+  try {
+    return await task;
+  } finally {
+    hydratingSpacePromises.delete(space);
+  }
+};
+
+const writeFallbackLocalStorage = (space: VaultSpace, map: Map<string, Note>): void => {
+  try {
+    localStorage.setItem(spaceScopedKey(WEB_NOTES_KEY, space), JSON.stringify(Array.from(map.values())));
+  } catch (e) {
+    console.error("Failed to persist web notes", e);
+    throw new Error("Browser storage is full or unavailable; notes were not saved", { cause: e });
+  }
 };
 
 /** Preserve the raw blob once. Returns false if it could not be preserved. */
@@ -136,49 +292,7 @@ const preserveCorrupt = (key: string, raw: string): boolean => {
   }
 };
 
-const webLoadNotes = (): StoredNote[] => {
-  const json = localStorage.getItem(WEB_NOTES_KEY);
-  if (json === null || json === "") {        // genuinely absent
-    invalidateWebNotesCache();
-    webRawCache = json;
-    webParsedCache = [];
-    return [];
-  }
-  if (webParsedCache !== null && json === webRawCache) {
-    return [...webParsedCache];
-  }
-  let parsed: unknown;
-  try { parsed = JSON.parse(json); }
-  catch { parsed = undefined; }
-  if (!Array.isArray(parsed)) {                        // covers "null", "{}", '"x"', truncated
-    invalidateWebNotesCache();
-    preserveCorrupt(CORRUPT_KEY, json);
-    webReadFailed = true;
-    throw new Error("Local notes storage is unreadable");
-  }
-  webRawCache = json;
-  webParsedCache = parsed;
-  parsedNotesCache = null;
-  parsedNotesRawRef = undefined;
-  return [...parsed];
-};
-
-const webSaveAllNotes = (notes: StoredNote[]): void => {
-  if (webReadFailed) throw new Error("Refusing to overwrite unreadable notes storage");
-  try {
-    const json = JSON.stringify(notes);
-    localStorage.setItem(WEB_NOTES_KEY, json);
-    webRawCache = json;
-    webParsedCache = [...notes];
-    parsedNotesCache = null;
-    parsedNotesRawRef = undefined;
-  } catch (e) {                                        // G12, folded in — quota / private mode / blocked
-    invalidateWebNotesCache();
-    console.error("Failed to persist web notes", e);
-    // English on purpose: Index.tsx matches it and shows its own translated toast.
-    throw new Error("Browser storage is full or unavailable; notes were not saved", { cause: e });
-  }
-};
+/** Fallback JSON array loader used for corrupt preservation and desktop migration. */
 
 // Helper to parse tags safely
 const parseNote = (n: StoredNote): Note => {
@@ -263,9 +377,9 @@ const moveDesktopLocalStorageNotes = async (): Promise<void> => {
   if (localStorage.getItem(WEB_NOTES_KEY) === null) return;
   let notes: StoredNote[];
   try {
-    notes = webLoadNotes();
+    notes = readLegacyLocalStorageNotes("personal") ?? [];
   } catch (error) {
-    // Unreadable: webLoadNotes kept a copy under the -corrupt key. Leave both alone.
+    // Unreadable: kept a copy under the -corrupt key. Leave both alone.
     console.error("Old desktop notes are unreadable; not moving them", error);
     return;
   }
@@ -287,14 +401,8 @@ const moveDesktopLocalStorageNotes = async (): Promise<void> => {
 
 export const loadNotes = async (): Promise<Note[]> => {
   if (!isNative) {
-    const raw = localStorage.getItem(WEB_NOTES_KEY);
-    if (parsedNotesCache !== null && raw === parsedNotesRawRef) {
-      return [...parsedNotesCache];
-    }
-    const parsed = webLoadNotes().map(parseNote);
-    parsedNotesRawRef = webRawCache;
-    parsedNotesCache = parsed;
-    return [...parsed];
+    const map = await hydrateWebSpace(getStoredVaultSpace());
+    return Array.from(map.values()).map((n) => ({ ...n }));
   }
   if (isDesktopApp()) {
     await moveDesktopLocalStorageNotes();
@@ -409,18 +517,34 @@ const applyNoteLimits = (
 
 export const saveNote = async (note: Note, options?: { skipLimits?: boolean }): Promise<boolean> =>
   trackPendingWrite((async () => {
-    markLocalVaultDirty();
+    const space = getStoredVaultSpace();
+    markLocalVaultDirty(space);
     const { finalNote, wasTrimmed } = applyNoteLimits(note, options?.skipLimits);
 
     if (!isNative) {
-      const all = webLoadNotes();
-      const idx = all.findIndex((n) => n.id === finalNote.id);
-      if (idx > -1) {
-        all[idx] = finalNote;
-      } else {
-        all.push(finalNote);
+      if (webReadFailed) throw new Error("Refusing to overwrite unreadable notes storage");
+      const map = await hydrateWebSpace(space);
+      if (canUseIdb()) {
+        try {
+          await idbPutNote(space, finalNote);
+          map.set(finalNote.id, finalNote);
+          broadcastNotesMutation(space);
+          return wasTrimmed;
+        } catch (err) {
+          console.warn("IndexedDB write failed; falling back to localStorage:", err);
+          idbDisabled = true;
+        }
       }
-      webSaveAllNotes(all);
+      const prev = map.get(finalNote.id);
+      map.set(finalNote.id, finalNote);
+      try {
+        writeFallbackLocalStorage(space, map);
+      } catch (err) {
+        if (prev) map.set(finalNote.id, prev);
+        else map.delete(finalNote.id);
+        throw err;
+      }
+      broadcastNotesMutation(space);
       return wasTrimmed;
     }
     // Let native errors propagate to caller for proper error handling.
@@ -433,7 +557,7 @@ export const saveNote = async (note: Note, options?: { skipLimits?: boolean }): 
   })());
 
 /**
- * Persists a batch of notes atomically on web (single localStorage write) and
+ * Persists a batch of notes atomically on web (single IndexedDB / localStorage write) and
  * with best-effort rollback on native SQLCipher. Throws on persistence failure.
  */
 export const saveNotesBatch = async (
@@ -441,11 +565,12 @@ export const saveNotesBatch = async (
   options?: { skipLimits?: boolean; expectedEpoch?: number; fromCloudSync?: boolean },
 ): Promise<boolean> =>
   trackPendingWrite((async () => {
+    const space = getStoredVaultSpace();
     const isStaleEpoch = () =>
       options?.expectedEpoch !== undefined && options.expectedEpoch !== getSyncSessionEpoch();
     if (notes.length === 0 || isStaleEpoch()) return false;
     if (!options?.fromCloudSync) {
-      markLocalVaultDirty();
+      markLocalVaultDirty(space);
     }
     let anyTrimmed = false;
     const prepared = notes.map((note) => {
@@ -455,21 +580,35 @@ export const saveNotesBatch = async (
     });
 
     if (!isNative) {
+      if (webReadFailed) throw new Error("Refusing to overwrite unreadable notes storage");
+      const map = await hydrateWebSpace(space);
       if (isStaleEpoch()) return false;
-      const all = webLoadNotes();
-      const indexById = new Map<string, number>();
-      all.forEach((n, idx) => indexById.set(n.id, idx));
-      for (const finalNote of prepared) {
-        const idx = indexById.get(finalNote.id);
-        if (idx !== undefined) {
-          all[idx] = finalNote;
-        } else {
-          indexById.set(finalNote.id, all.length);
-          all.push(finalNote);
+      if (canUseIdb()) {
+        try {
+          await idbPutNotesBatch(space, prepared);
+          if (isStaleEpoch()) return false;
+          for (const finalNote of prepared) {
+            map.set(finalNote.id, finalNote);
+          }
+          broadcastNotesMutation(space);
+          return anyTrimmed;
+        } catch (err) {
+          if (isStaleEpoch()) return false;
+          console.warn("IndexedDB batch write failed; falling back to localStorage:", err);
+          idbDisabled = true;
         }
       }
-      if (isStaleEpoch()) return false;
-      webSaveAllNotes(all);
+      const snapshot = new Map(map);
+      for (const finalNote of prepared) {
+        map.set(finalNote.id, finalNote);
+      }
+      try {
+        writeFallbackLocalStorage(space, map);
+      } catch (err) {
+        webNotesBySpace.set(space, snapshot);
+        throw err;
+      }
+      broadcastNotesMutation(space);
       return anyTrimmed;
     }
 
@@ -514,15 +653,39 @@ export const deleteNote = async (
   options?: { expectedEpoch?: number; fromCloudSync?: boolean },
 ): Promise<void> =>
   trackPendingWrite((async () => {
+    const space = getStoredVaultSpace();
     if (options?.expectedEpoch !== undefined && options.expectedEpoch !== getSyncSessionEpoch()) {
       return;
     }
     if (!options?.fromCloudSync) {
-      markLocalVaultDirty();
+      markLocalVaultDirty(space);
     }
     if (!isNative) {
-      const all = webLoadNotes().filter((n) => n.id !== id);
-      webSaveAllNotes(all);
+      if (webReadFailed) throw new Error("Refusing to overwrite unreadable notes storage");
+      const map = await hydrateWebSpace(space);
+      if (options?.expectedEpoch !== undefined && options.expectedEpoch !== getSyncSessionEpoch()) {
+        return;
+      }
+      if (canUseIdb()) {
+        try {
+          await idbDeleteNote(space, id);
+          map.delete(id);
+          broadcastNotesMutation(space);
+          return;
+        } catch (err) {
+          console.warn("IndexedDB delete failed; falling back to localStorage:", err);
+          idbDisabled = true;
+        }
+      }
+      const prev = map.get(id);
+      map.delete(id);
+      try {
+        writeFallbackLocalStorage(space, map);
+      } catch (err) {
+        if (prev) map.set(id, prev);
+        throw err;
+      }
+      broadcastNotesMutation(space);
       return;
     }
     // Let native errors propagate to caller for proper error handling.
@@ -549,15 +712,30 @@ export const migrateWebNotes = async (notes: StoredNote[]): Promise<void> => {
   });
 
   if (!isNative) {
-    // On web, merge migrated notes into the web storage
-    const existing = webLoadNotes();
-    const existingIds = new Set(existing.map((n) => n.id));
-    for (const note of migratedNotes) {
-      if (!existingIds.has(note.id)) {
-        existing.push(note);
+    const space = getStoredVaultSpace();
+    const map = await hydrateWebSpace(space);
+    const toAdd: Note[] = [];
+    for (const raw of migratedNotes) {
+      if (!map.has(raw.id)) {
+        const parsed = parseNote(raw);
+        map.set(parsed.id, parsed);
+        toAdd.push(parsed);
       }
     }
-    webSaveAllNotes(existing);
+    if (toAdd.length > 0) {
+      if (canUseIdb()) {
+        try {
+          await idbPutNotesBatch(space, toAdd);
+          broadcastNotesMutation(space);
+          return;
+        } catch (err) {
+          console.warn("IndexedDB migration write failed; falling back to localStorage:", err);
+          idbDisabled = true;
+        }
+      }
+      writeFallbackLocalStorage(space, map);
+      broadcastNotesMutation(space);
+    }
     return;
   }
 
@@ -685,15 +863,39 @@ export const setNativeWidgetOptions = async (options: WidgetOptions): Promise<vo
   }
 };
 
-export const clearAllData = async (): Promise<void> => {
-  // Tombstones name notes this device deleted; with the notes gone they're meaningless.
-  clearTombstones();
+export const clearAllData = async (options?: { allSpaces?: boolean }): Promise<void> => {
   if (!isNative) {
-    localStorage.removeItem(WEB_NOTES_KEY);
-    invalidateWebNotesCache();
+    const allSpaces = options?.allSpaces !== false;
+    if (allSpaces) {
+      for (const s of ALL_VAULT_SPACES) {
+        localStorage.removeItem(spaceScopedKey(WEB_NOTES_KEY, s));
+        localStorage.removeItem(spaceScopedKey(CORRUPT_KEY, s));
+      }
+      localStorage.removeItem(`${LOCAL_STORAGE_KEY}-corrupt`);
+      webReadFailed = false;
+      invalidateWebNotesCache();
+      clearTombstones({ allSpaces: true });
+      clearWebCryptoKeys(true);
+      broadcastNotesMutation("all");
+      if (isIndexedDbAvailable()) {
+        await idbClearAll();
+      }
+      return;
+    }
+    const space = getStoredVaultSpace();
+    clearTombstones();
+    localStorage.removeItem(spaceScopedKey(WEB_NOTES_KEY, space));
+    localStorage.removeItem(spaceScopedKey(CORRUPT_KEY, space));
+    webReadFailed = false;
+    invalidateWebNotesCache(space);
     clearWebCryptoKeys();
+    broadcastNotesMutation(space);
+    if (isIndexedDbAvailable()) {
+      await idbClearSpace(space);
+    }
     return;
   }
+  clearTombstones();
   try {
     await NoteStorage.clearAllData();
   } catch (error) {
@@ -822,7 +1024,13 @@ export const canDecryptCloudMasterKey = async (payload: string, pin: string, kek
 
 export const wipeDatabaseButKeepKeys = async (): Promise<void> => {
   if (!isNative) {
-    localStorage.removeItem(WEB_NOTES_KEY);
+    const space = getStoredVaultSpace();
+    localStorage.removeItem(spaceScopedKey(WEB_NOTES_KEY, space));
+    invalidateWebNotesCache(space);
+    broadcastNotesMutation(space);
+    if (isIndexedDbAvailable()) {
+      await idbReplaceSpaceNotes(space, []);
+    }
     return;
   }
   try {

@@ -3,11 +3,16 @@
 //   - "personal": strictly per-user private notes
 //   - "family":   shared emergency / family vault accessible to all invited family members
 
-import { encryptData, decryptData, clearAllData } from "@/lib/note-storage";
-import { deleteAllImages } from "@/lib/image-storage";
+import { encryptData, decryptData, clearAllData, prepareWebSpaceSwitch } from "@/lib/note-storage";
+import {
+    blobIdFromImagePath,
+    deleteAllImages,
+    readImageBase64,
+    registerCloudImageFetcher,
+} from "@/lib/image-storage";
 import { clearSanitizeHtmlCache } from "@/lib/note-html-sanitizer";
 import { normalizeCloudMasterKeyPayload } from "@/lib/cloud-master-key";
-import { V2_KEY_FILE_NAME, clearV2State } from "@/lib/cloud-key-v2";
+import { V2_KEY_FILE_NAME, clearV2State, getOwnV2File } from "@/lib/cloud-key-v2";
 import { clearKeepLocalPending, clearUnrestoredNotes } from "@/lib/cloud-sync-runner";
 import {
     getSyncSessionEpoch,
@@ -16,12 +21,37 @@ import {
     resetLocalVaultDirty,
 } from "@/lib/cloud-sync-state";
 import { awaitPendingWrites } from "@/lib/pending-writes";
-import { setCloudKeyCache, setCloudKeyPushPending } from "@/lib/pin";
+import { clearWebCryptoKeys } from "@/lib/web-crypto";
+import { CUSTOM_TAGS_BASE_KEY } from "@/lib/custom-tags";
+import { getCloudKeyCache, isEncryptionEnabled, setCloudKeyCache, setCloudKeyPushPending } from "@/lib/pin";
 import { clearTombstones } from "@/lib/tombstones";
-import { isCloudCopyCurrent, parseSyncData, serializeSyncData, type CloudNotes } from "@/lib/sync-data";
+import {
+    ALL_VAULT_SPACES,
+    getStoredVaultSpace,
+    setStoredVaultSpace,
+    spaceScopedKey,
+    type VaultSpace,
+} from "@/lib/space-storage";
+import { isCloudCopyCurrent, parseSyncData, type CloudNotes } from "@/lib/sync-data";
 import { emptySyncData, mergeSyncData, takeSide, type SyncData, type SyncMergeResult, type SyncNotesOptions } from "@/lib/sync-merge";
+import type { Note } from "@/types/note";
+import {
+    MANIFEST_FILE_NAME,
+    SHARD_BUCKETS,
+    SHARD_NOTE_THRESHOLD,
+    type ShardMeta,
+    buildManifestPayload,
+    computeChangedShardBuckets,
+    parseManifestPayload,
+    parseShardPayload,
+    partitionNotesByShard,
+    serializeLeanSyncData,
+    shardFileName,
+    verifyShardIntegrity,
+} from "@/lib/cf-vault-sharding";
+import { idbGetMeta, idbSetMeta } from "@/lib/web-notes-idb";
 
-export type VaultSpace = "personal" | "family";
+export type { VaultSpace };
 
 const NOTES_FILE_NAME = "notes.json";
 const ENCRYPTED_KEY_FILE_NAME = "encrypted_master_key.json";
@@ -54,6 +84,10 @@ class CfVaultPreconditionError extends Error {
 interface RemoteNotes extends CloudNotes {
     exists: boolean;
     etag: string | null;
+    sharded?: boolean;
+    remoteShards?: Record<string, ShardMeta>;
+    /** True when any fetched shard or the manifest was stored as ciphertext (not plaintext JSON). */
+    hasEncryptedShards?: boolean;
 }
 
 const safeGetStorage = (key: string): string | null => {
@@ -80,13 +114,10 @@ const safeRemoveStorage = (key: string): void => {
     }
 };
 
-export const getStoredActiveSpace = (): VaultSpace => {
-    const val = safeGetStorage(ACTIVE_SPACE_KEY);
-    return val === "family" ? "family" : "personal";
-};
+export const getStoredActiveSpace = (): VaultSpace => getStoredVaultSpace();
 
 export const setStoredActiveSpace = (space: VaultSpace): void => {
-    safeSetStorage(ACTIVE_SPACE_KEY, space);
+    setStoredVaultSpace(space);
 };
 
 export const getStoredActiveUserId = (): string | null => safeGetStorage(ACTIVE_USER_KEY);
@@ -99,29 +130,45 @@ export const setStoredActiveUserId = (userId: string | null): void => {
 const etagFileCache = new Map<string, { etag: string; text: string }>();
 
 /**
- * Wipe local browser notes, images, tags, tombstones, and sync markers when
- * switching between users or between personal/family spaces so data never leaks
- * across spaces or shared devices.
+ * Prepare transient memory state when switching between Personal and Family spaces
+ * without deleting either space's persisted IndexedDB notes or images.
+ */
+export const prepareWarmSpaceSwitch = (): void => {
+    invalidateSyncSessions();
+    clearSanitizeHtmlCache();
+    clearUnrestoredNotes();
+    prepareWebSpaceSwitch();
+};
+
+/**
+ * Wipe local browser notes, images, tags, tombstones, and sync markers across ALL
+ * spaces when switching users or signing out so data never leaks on shared devices.
  */
 export const clearLocalVaultCache = async (): Promise<void> => {
     invalidateSyncSessions();
     await awaitPendingWrites();
     etagFileCache.clear();
-    await clearAllData();
+    await clearAllData({ allSpaces: true });
     await deleteAllImages();
     clearSanitizeHtmlCache();
-    safeRemoveStorage("custom-tags");
-    safeRemoveStorage(CF_VAULT_LAST_SYNCED_KEY);
-    safeRemoveStorage("cloudflare-last-sync-started-ms");
-    safeRemoveStorage("cloudflare-cloud-format-current");
-    safeRemoveStorage("cloud-old-writer-seen-at");
-    clearTombstones();
+    const prevSpace = getStoredVaultSpace();
+    for (const space of ALL_VAULT_SPACES) {
+        setStoredVaultSpace(space);
+        safeRemoveStorage(spaceScopedKey(CUSTOM_TAGS_BASE_KEY, space));
+        safeRemoveStorage(spaceScopedKey(CF_VAULT_LAST_SYNCED_KEY, space));
+        safeRemoveStorage(spaceScopedKey("cloudflare-last-sync-started-ms", space));
+        safeRemoveStorage(spaceScopedKey("cloudflare-cloud-format-current", space));
+        safeRemoveStorage(spaceScopedKey("cloud-old-writer-seen-at", space));
+        clearTombstones();
+        clearKeepLocalPending("cloudflare");
+        clearV2State();
+        clearWebCryptoKeys();
+        resetLocalVaultDirty(space);
+        setCloudKeyCache(null);
+        setCloudKeyPushPending(false);
+    }
+    setStoredVaultSpace(prevSpace);
     clearUnrestoredNotes();
-    clearKeepLocalPending("cloudflare");
-    clearV2State();
-    resetLocalVaultDirty();
-    setCloudKeyCache(null);
-    setCloudKeyPushPending(false);
 };
 
 const assertSameSession = (space: VaultSpace, expectedUserId: string, expectedEpoch?: number): void => {
@@ -174,6 +221,110 @@ const readHttpError = async (res: Response): Promise<CfVaultHttpError> => {
 
 const fileEndpoint = (space: VaultSpace, fileName: string) =>
     `/api/vault/${encodeURIComponent(space)}/files/${encodeURIComponent(fileName)}`;
+
+const blobEndpoint = (space: VaultSpace, blobId: string) =>
+    `/api/vault/${encodeURIComponent(space)}/blobs/${encodeURIComponent(blobId)}`;
+
+const mapLimit = async <T, R>(
+    items: readonly T[],
+    limit: number,
+    fn: (item: T) => Promise<R>,
+): Promise<R[]> => {
+    const results = new Array<R>(items.length);
+    let nextIdx = 0;
+    const workerCount = Math.min(limit, items.length);
+    await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+            while (nextIdx < items.length) {
+                const idx = nextIdx++;
+                results[idx] = await fn(items[idx]);
+            }
+        }),
+    );
+    return results;
+};
+
+const currentEncryptionTag = (): string =>
+    !isEncryptionEnabled() ? "plain" : getOwnV2File() || getCloudKeyCache() || "enc";
+
+const decodeVaultJson = async (rawText: string): Promise<{ value: unknown; readable: boolean }> => {
+    const text = rawText.trim();
+    if (!text) return { value: null, readable: true };
+    if (text.startsWith('"')) {
+        const decryptedText = await decryptData(JSON.parse(text));
+        try {
+            return { value: JSON.parse(decryptedText), readable: false };
+        } catch (parseError) {
+            throw new Error(
+                "Cannot parse synced data. Your vault might be locked or the master key does not match.",
+                { cause: parseError },
+            );
+        }
+    }
+    return { value: JSON.parse(text), readable: true };
+};
+
+const encodeVaultJson = async (plainJson: string): Promise<string> => {
+    const encrypted = await encryptData(plainJson);
+    return encrypted && encrypted !== plainJson ? JSON.stringify(encrypted) : plainJson;
+};
+
+/**
+ * Configure lazy on-demand R2 image blob fetching whenever an active cloud space
+ * note displays an image that is not yet cached locally.
+ */
+export const configureCfVaultImageFetcher = (space: VaultSpace | null): void => {
+    if (!space) {
+        registerCloudImageFetcher(null);
+        return;
+    }
+    registerCloudImageFetcher(async (path: string): Promise<string | null> => {
+        const blobId = blobIdFromImagePath(path);
+        if (!blobId || getStoredActiveSpace() !== space) return null;
+        const res = await fetch(blobEndpoint(space, blobId), {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: { "X-Vault-Space": space },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        if (res.status === 404) {
+            // If an R2 blob was deleted/missing remotely, invalidate any stale local upload marker
+            // so a device holding the local image can re-upload it on the next sync.
+            const metaKey = uploadedBlobsMetaKey(space);
+            void idbGetMeta<Record<string, string>>(metaKey).then((map) => {
+                if (map && path in map) {
+                    const updated = { ...map };
+                    delete updated[path];
+                    return idbSetMeta(metaKey, updated);
+                }
+            }).catch(() => {});
+            return null;
+        }
+        if (!res.ok) throw await readHttpError(res);
+        const rawText = await res.text();
+        if (!rawText) return null;
+        const parsed = JSON.parse(rawText) as { enc?: unknown; data?: unknown } | string;
+        if (typeof parsed === "string") {
+            const plain = await decryptData(parsed);
+            if (isEncryptionEnabled() && plain === parsed) {
+                throw new Error("Image blob could not be decrypted");
+            }
+            return plain;
+        }
+        if (!parsed || typeof parsed !== "object" || typeof parsed.data !== "string") {
+            return null;
+        }
+        if (parsed.enc) {
+            const plain = await decryptData(parsed.data);
+            if (plain === parsed.data) {
+                throw new Error("Image blob could not be decrypted");
+            }
+            return plain;
+        }
+        return parsed.data;
+    });
+};
 
 const getFile = async (
     space: VaultSpace,
@@ -285,36 +436,180 @@ const deleteFile = async (
     etagFileCache.delete(`${space}:${fileName}`);
 };
 
-const downloadNotes = async (space: VaultSpace, sessionSignal?: AbortSignal): Promise<RemoteNotes> => {
-    const file = await getFile(space, NOTES_FILE_NAME, sessionSignal);
-    if (!file) {
-        return { data: emptySyncData(), readable: false, exists: false, etag: null };
+interface CachedShard {
+    hash: string;
+    encTag: string;
+    notes: Note[];
+}
+
+const uploadedBlobsMetaKey = (space: VaultSpace): string => `uploadedBlobs:${space}`;
+const shardCacheMetaKey = (space: VaultSpace, bucket: string): string => `shard:${space}:${bucket}`;
+
+const uploadMissingSpaceImages = async (
+    space: VaultSpace,
+    data: SyncData,
+    expectedUserId: string,
+    expectedEpoch?: number,
+    sessionSignal?: AbortSignal,
+): Promise<void> => {
+    const uniquePaths = new Set<string>();
+    for (const note of data.notes) {
+        if (!note.images) continue;
+        for (const p of note.images) {
+            if (blobIdFromImagePath(p)) uniquePaths.add(p);
+        }
     }
-    const text = file.text.trim();
-    if (!text) {
-        return { data: emptySyncData(), readable: true, exists: true, etag: file.etag };
-    }
-    let result: unknown;
-    let readable = false;
-    if (text.startsWith('"')) {
-        const decryptedText = await decryptData(JSON.parse(text));
+    if (uniquePaths.size === 0) return;
+
+    const encTag = currentEncryptionTag();
+    const uploadedMap = (await idbGetMeta<Record<string, string>>(uploadedBlobsMetaKey(space))) ?? {};
+    const missingPaths = Array.from(uniquePaths).filter((p) => uploadedMap[p] !== encTag);
+    if (missingPaths.length === 0) return;
+
+    let changed = false;
+    await mapLimit(missingPaths, 4, async (path) => {
+        assertSameSession(space, expectedUserId, expectedEpoch);
+        const blobId = blobIdFromImagePath(path);
+        if (!blobId) return;
+        let plainBase64: string;
         try {
-            result = JSON.parse(decryptedText);
-        } catch (parseError) {
+            plainBase64 = await readImageBase64(path);
+        } catch {
+            // Image may belong to another device and hasn't been lazily fetched locally yet;
+            // keep its path untouched so we never clear remote image references.
+            return;
+        }
+        const encryptedMode = isEncryptionEnabled();
+        const body = encryptedMode
+            ? JSON.stringify({ v: 1, enc: true, data: await encryptData(plainBase64) })
+            : JSON.stringify({ v: 1, enc: false, data: plainBase64 });
+        assertSameSession(space, expectedUserId, expectedEpoch);
+        const res = await fetch(blobEndpoint(space, blobId), {
+            method: "PUT",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "X-Vault-User-Id": expectedUserId,
+                "X-Vault-Space": space,
+            },
+            body,
+            signal: buildRequestSignal(REQUEST_TIMEOUT_MS, sessionSignal),
+        });
+        if (!res.ok) throw await readHttpError(res);
+        uploadedMap[path] = encTag;
+        changed = true;
+    });
+
+    if (changed) {
+        await idbSetMeta(uploadedBlobsMetaKey(space), uploadedMap);
+    }
+};
+
+const downloadNotes = async (space: VaultSpace, sessionSignal?: AbortSignal): Promise<RemoteNotes> => {
+    const manifestFile = await getFile(space, MANIFEST_FILE_NAME, sessionSignal);
+    if (manifestFile) {
+        const { value: manifestRaw, readable } = await decodeVaultJson(manifestFile.text);
+        if (!manifestRaw) {
+            return { data: emptySyncData(), readable, exists: true, etag: manifestFile.etag, sharded: true };
+        }
+        const manifest = parseManifestPayload(manifestRaw);
+        const encTag = readable ? "plain" : currentEncryptionTag();
+        const nonEmptyBuckets = SHARD_BUCKETS.filter((b) => (manifest.shards[b]?.count ?? 0) > 0);
+        const cachedShards = await Promise.all(
+            nonEmptyBuckets.map((b) => idbGetMeta<CachedShard>(shardCacheMetaKey(space, b))),
+        );
+
+        const bucketsToFetch: string[] = [];
+        const notesByBucket = new Map<string, Note[]>();
+        let anyEncryptedShard = !readable;
+        nonEmptyBuckets.forEach((b, idx) => {
+            const remoteMeta = manifest.shards[b];
+            const cached = cachedShards[idx];
+            if (
+                cached &&
+                cached.hash === remoteMeta.hash &&
+                cached.encTag === encTag &&
+                verifyShardIntegrity(cached.notes, remoteMeta)
+            ) {
+                notesByBucket.set(b, cached.notes);
+                if (cached.encTag !== "plain") {
+                    anyEncryptedShard = true;
+                }
+            } else {
+                bucketsToFetch.push(b);
+            }
+        });
+
+        await mapLimit(bucketsToFetch, 4, async (bucket) => {
+            const remoteMeta = manifest.shards[bucket];
+            const hashedName = shardFileName(bucket, remoteMeta.hash);
+            const chunkFile =
+                (await getFile(space, hashedName, sessionSignal)) ??
+                (await getFile(space, shardFileName(bucket), sessionSignal));
+            if (!chunkFile) {
+                throw new Error(`Missing cloud vault shard ${hashedName}`);
+            }
+            const { value: chunkRaw, readable: chunkReadable } = await decodeVaultJson(chunkFile.text);
+            if (!chunkReadable) {
+                anyEncryptedShard = true;
+            }
+            const shardNotes = parseShardPayload(chunkRaw);
+            if (!verifyShardIntegrity(shardNotes, remoteMeta)) {
+                throw new Error(`Cloud vault shard ${bucket} failed integrity verification`);
+            }
+            notesByBucket.set(bucket, shardNotes);
+            await idbSetMeta<CachedShard>(shardCacheMetaKey(space, bucket), {
+                hash: remoteMeta.hash,
+                encTag: chunkReadable ? "plain" : currentEncryptionTag(),
+                notes: shardNotes,
+            });
+        });
+
+        const allNotes: Note[] = [];
+        for (const bucket of nonEmptyBuckets) {
+            const chunkNotes = notesByBucket.get(bucket);
+            if (chunkNotes) allNotes.push(...chunkNotes);
+        }
+        if (allNotes.length !== manifest.noteCount) {
             throw new Error(
-                "Cannot parse synced data. Your vault might be locked or the master key does not match.",
-                { cause: parseError },
+                `Cloud vault manifest count mismatch (${allNotes.length} vs ${manifest.noteCount})`,
             );
         }
-    } else {
-        result = JSON.parse(text);
-        readable = true;
+
+        return {
+            data: {
+                notes: allNotes,
+                customTags: manifest.customTags,
+                tombstones: manifest.tombstones,
+                ...(manifest.tombstonesPrunedBefore !== undefined
+                    ? { tombstonesPrunedBefore: manifest.tombstonesPrunedBefore }
+                    : {}),
+                tagChanges: manifest.tagChanges,
+                formatVersion: manifest.formatVersion,
+            },
+            readable,
+            exists: true,
+            etag: manifestFile.etag,
+            sharded: true,
+            remoteShards: manifest.shards,
+            hasEncryptedShards: anyEncryptedShard,
+        };
+    }
+
+    const file = await getFile(space, NOTES_FILE_NAME, sessionSignal);
+    if (!file) {
+        return { data: emptySyncData(), readable: false, exists: false, etag: null, sharded: false };
+    }
+    const { value: result, readable } = await decodeVaultJson(file.text);
+    if (!result) {
+        return { data: emptySyncData(), readable, exists: true, etag: file.etag, sharded: false };
     }
     return {
         data: await parseSyncData(result),
         readable,
         exists: true,
         etag: file.etag,
+        sharded: false,
     };
 };
 
@@ -326,17 +621,57 @@ const uploadNotes = async (
     expectedEpoch?: number,
     sessionSignal?: AbortSignal,
 ): Promise<void> => {
-    let fileContent = await serializeSyncData(data);
-    const encrypted = await encryptData(fileContent);
-    if (encrypted && encrypted !== fileContent) {
-        fileContent = JSON.stringify(encrypted);
+    await uploadMissingSpaceImages(space, data, expectedUserId, expectedEpoch, sessionSignal);
+
+    const useSharded = Boolean(basedOn?.sharded) || data.notes.length >= SHARD_NOTE_THRESHOLD;
+    if (!useSharded) {
+        const fileContent = await encodeVaultJson(serializeLeanSyncData(data));
+        const headers: Record<string, string> = {};
+        if (basedOn?.exists && basedOn.etag) headers["If-Match"] = basedOn.etag;
+        else if (basedOn && !basedOn.exists) headers["If-None-Match"] = "*";
+        await putFile(space, NOTES_FILE_NAME, fileContent, expectedUserId, headers, expectedEpoch, sessionSignal);
+        return;
     }
 
-    const headers: Record<string, string> = {};
-    if (basedOn?.exists && basedOn.etag) headers["If-Match"] = basedOn.etag;
-    else if (basedOn && !basedOn.exists) headers["If-None-Match"] = "*";
+    const partitioned = partitionNotesByShard(data.notes);
+    // `basedOn.readable` is true only when `notes_manifest.json` was unencrypted plaintext JSON.
+    // Force full shard re-upload on either encryption-on OR encryption-off transition.
+    const remoteEncrypted = basedOn?.exists ? (!basedOn.readable || Boolean(basedOn.hasEncryptedShards)) : false;
+    const forceAllShards =
+        !basedOn?.sharded ||
+        Boolean(basedOn.exists && remoteEncrypted !== isEncryptionEnabled());
+    const changedBuckets = forceAllShards
+        ? SHARD_BUCKETS.filter((b) => (partitioned.get(b)?.notes.length ?? 0) > 0)
+        : computeChangedShardBuckets(partitioned, basedOn?.remoteShards);
 
-    await putFile(space, NOTES_FILE_NAME, fileContent, expectedUserId, headers, expectedEpoch, sessionSignal);
+    const encTag = currentEncryptionTag();
+    await mapLimit(changedBuckets, 4, async (bucket) => {
+        const shard = partitioned.get(bucket)!;
+        const encoded = await encodeVaultJson(shard.serializedPlain);
+        // Content-addressed immutable shard file prevents concurrent syncs from
+        // corrupting another writer's already-published manifest hash reference.
+        await putFile(
+            space,
+            shardFileName(bucket, shard.hash),
+            encoded,
+            expectedUserId,
+            undefined,
+            expectedEpoch,
+            sessionSignal,
+        );
+        await idbSetMeta<CachedShard>(shardCacheMetaKey(space, bucket), {
+            hash: shard.hash,
+            encTag,
+            notes: shard.notes,
+        });
+    });
+
+    const manifest = buildManifestPayload(data, partitioned);
+    const manifestContent = await encodeVaultJson(JSON.stringify(manifest));
+    const manifestHeaders: Record<string, string> = basedOn?.sharded && basedOn.etag
+        ? { "If-Match": basedOn.etag }
+        : { "If-None-Match": "*" };
+    await putFile(space, MANIFEST_FILE_NAME, manifestContent, expectedUserId, manifestHeaders, expectedEpoch, sessionSignal);
 };
 
 const uploadMasterKey = async (
@@ -450,7 +785,7 @@ export const syncNotesWithCfVault = async (
 
         try {
             assertSameSession(space, expectedUserId, expectedEpoch);
-            if (!isCloudCopyCurrent(merged, remote)) {
+            if (!isCloudCopyCurrent(merged, remote) || (!remote.sharded && merged.notes.length >= SHARD_NOTE_THRESHOLD)) {
                 await uploadNotes(space, merged, expectedUserId, remote, expectedEpoch, sessionSignal);
             }
             // Write master-key files only AFTER notes upload succeeds, using conditional ETag guards

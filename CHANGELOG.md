@@ -6,6 +6,13 @@
 
 ## 2026-12-21
 
+### 新增（Added）
+- **5,000+ 篇大型筆記庫可擴展架構（IndexedDB 雙空間分庫＋圖片 R2 懶載入＋16 分片增量同步）**：
+  - **Web 本地儲存升級至 IndexedDB ＋雙空間隔離分庫**：新增 `src/lib/space-storage.ts` 與 `src/lib/web-notes-idb.ts`，並更新 `src/lib/note-storage.ts`、`src/lib/tombstones.ts`、`src/lib/custom-tags.ts`、`src/lib/web-crypto.ts`、`src/lib/pin.ts`、`src/lib/cloud-key-v2.ts` 與 `src/lib/cloud-sync-runner.ts` 依空間隔離保存本地筆記、標籤與同步中繼資料（自動將既有 `localStorage` 資料無痛遷移至 IndexedDB，突破瀏覽器 ~5 MiB 容量上限；單筆編輯只需 O(1) 單列寫入）。切換「個人 ↔ 家庭共享」空間時保留各自 IndexedDB 與圖片快取，無需清空整包重抓。
+  - **雲端圖片獨立 R2 物件與按需懶載入（Lazy Image Loading）**：`worker/vault.js` 新增 `/api/vault/:space/blobs/:blobId` 端點（搭配 `ETag` / `no-store` 安全快取控制避免金鑰輪換或跨帳號誤用）；`src/lib/image-storage.ts` 與 `src/lib/cf-vault.ts` 將附件圖片拆離出主 JSON，每張圖片僅首次上傳一次，其餘裝置只在實際開啟／顯示卡片時才按需向 R2 抓取並快取於本機，大幅瘦身同步封包（可減少 90%–99% 傳輸體積）。
+  - **16 分片雜湊與 Manifest 增量同步（Sharded Manifest Sync）**：新增 `src/lib/cf-vault-sharding.ts` 與 `src/lib/cf-vault-sharding.test.ts`，筆記達 200 篇以上即自動升級為 `notes_manifest.json`＋16 個內容尋址分片（`notes_chunk_<bucket>_<hash>.json`），未來即使累積至 5,000+ 篇，編輯單篇筆記也只上傳變動的單一分片＋清單（約節省 16 倍上傳頻寬與 Worker CPU），並完整相容既有單檔 `notes.json` 舊版空間無痛平滑升級。
+  - **品牌與技術提供標示（`888keep` × `david888.com`）**：於 `src/i18n/index.ts` 的 `t()` 全域將顯示文字內的 `Open Keep` 統一替換為 `888keep`，並於 `src/components/SettingsDialog.tsx`「關於」區塊加入可點擊的 **`david888.com` 技術提供**卡片（`src/lib/vault-i18n.ts`）。
+
 ### 修復（Fixed）
 - **消弭未異動任何筆記時切換空間仍被「正在同步中」擋下的問題**：
   - 於 `src/lib/cloud-sync-state.ts`、`src/lib/note-storage.ts` 與 `src/lib/tombstones.ts` 新增本機未同步異動追蹤（`markLocalVaultDirty` / `hasLocalVaultDirty` / `clearLocalVaultDirtyIfClean`，僅由使用者編輯／刪除／標籤變更觸發，`fromCloudSync: true` 雲端回寫不觸發）。

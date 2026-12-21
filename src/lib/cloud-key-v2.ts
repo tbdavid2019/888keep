@@ -16,6 +16,7 @@ import { argon2id } from "hash-wasm";
 import { t } from "@/i18n";
 import { normalizeCloudMasterKeyPayload } from "@/lib/cloud-master-key";
 import { canDecryptCloudMasterKey, exportMasterKey, verifyCloudMasterKeyMatch } from "@/lib/note-storage";
+import { ALL_VAULT_SPACES, spaceScopedKey } from "@/lib/space-storage";
 
 export const V2_KEY_FILE_NAME = "encrypted_master_key_v2.json";
 export const MIN_PASSWORD_LENGTH = 8;
@@ -204,24 +205,26 @@ const MIGRATED_KEY = "cloud-key-v2-migrated";
 const TRIED_KEY = "cloud-key-v2-tried";
 const OWN_OLD_KEY = "cloud-key-own-old";
 
-export const getOwnV2File = (): string | null => localStorage.getItem(OWN_KEY);
-export const getSeenV2File = (): string | null => localStorage.getItem(SEEN_KEY);
+export const getOwnV2File = (): string | null => localStorage.getItem(spaceScopedKey(OWN_KEY));
+export const getSeenV2File = (): string | null => localStorage.getItem(spaceScopedKey(SEEN_KEY));
 export const getV2Push = (): "upload" | "delete" | null => {
-    const value = localStorage.getItem(PUSH_KEY);
+    const value = localStorage.getItem(spaceScopedKey(PUSH_KEY));
     return value === "upload" || value === "delete" ? value : null;
 };
-export const isV2Migrated = (): boolean => localStorage.getItem(MIGRATED_KEY) === "true";
+export const isV2Migrated = (): boolean => localStorage.getItem(spaceScopedKey(MIGRATED_KEY)) === "true";
 /** This device's password is settled: its PIN is never taken for it again. */
-export const markV2Migrated = (): void => localStorage.setItem(MIGRATED_KEY, "true");
-export const getOwnOldKeyFile = (): string | null => localStorage.getItem(OWN_OLD_KEY);
+export const markV2Migrated = (): void => localStorage.setItem(spaceScopedKey(MIGRATED_KEY), "true");
+export const getOwnOldKeyFile = (): string | null => localStorage.getItem(spaceScopedKey(OWN_OLD_KEY));
 export const setOwnOldKeyFile = (file: string | null): void => {
-    if (file === null) localStorage.removeItem(OWN_OLD_KEY);
-    else localStorage.setItem(OWN_OLD_KEY, file);
+    const key = spaceScopedKey(OWN_OLD_KEY);
+    if (file === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, file);
 };
 
 const setOrRemove = (key: string, value: string | null) => {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
+    const scoped = spaceScopedKey(key);
+    if (value === null) localStorage.removeItem(scoped);
+    else localStorage.setItem(scoped, value);
 };
 
 /** Goes up with every local change, so a sync that started before one doesn't mark it done. */
@@ -230,7 +233,7 @@ export const getV2Revision = (): number => v2Revision;
 
 export const setOwnV2File = (file: string | null): void => {
     setOrRemove(OWN_KEY, file);
-    if (file) localStorage.setItem(MIGRATED_KEY, "true");
+    if (file) localStorage.setItem(spaceScopedKey(MIGRATED_KEY), "true");
 };
 export const setSeenV2File = (file: string | null): void => setOrRemove(SEEN_KEY, file);
 export const setV2Push = (push: "upload" | "delete" | null): void => {
@@ -239,7 +242,7 @@ export const setV2Push = (push: "upload" | "delete" | null): void => {
 };
 
 /** The cloud file this device last tried its PIN on, so it tries each one once. */
-export const getTriedV2File = (): string | null => localStorage.getItem(TRIED_KEY);
+export const getTriedV2File = (): string | null => localStorage.getItem(spaceScopedKey(TRIED_KEY));
 export const setTriedV2File = (file: string | null): void => setOrRemove(TRIED_KEY, file);
 
 /** A new password chosen here (encryption turned on, or the password changed). */
@@ -260,6 +263,13 @@ export const checkEncryptionPassword = async (password: string): Promise<boolean
     return null;
 };
 
-export const clearV2State = (): void => {
-    [OWN_KEY, SEEN_KEY, PUSH_KEY, MIGRATED_KEY, TRIED_KEY, OWN_OLD_KEY].forEach((key) => localStorage.removeItem(key));
+export const clearV2State = (allSpaces = false): void => {
+    const keys = [OWN_KEY, SEEN_KEY, PUSH_KEY, MIGRATED_KEY, TRIED_KEY, OWN_OLD_KEY];
+    if (allSpaces) {
+        for (const s of ALL_VAULT_SPACES) {
+            keys.forEach((key) => localStorage.removeItem(spaceScopedKey(key, s)));
+        }
+        return;
+    }
+    keys.forEach((key) => localStorage.removeItem(spaceScopedKey(key)));
 };

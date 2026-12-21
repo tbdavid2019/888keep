@@ -1,5 +1,7 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 import { clearAllData } from "@/lib/note-storage";
+import { CUSTOM_TAGS_BASE_KEY } from "@/lib/custom-tags";
+import { ALL_VAULT_SPACES, spaceScopedKey } from "@/lib/space-storage";
 import { deleteAllImages } from "@/lib/image-storage";
 import { clearAllPinState } from "@/lib/pin";
 import { deleteAllRemoteData, signOutOfCloudProviders } from "@/lib/cloud-reset";
@@ -23,14 +25,16 @@ import { clearV2State } from "@/lib/cloud-key-v2";
  * The notes go first: if deleting them fails, the PIN is still in place.
  */
 export const resetAppState = async ({ deleteCloudData }: { deleteCloudData: boolean }): Promise<void> => {
-    await clearAllData();
+    await clearAllData({ allSpaces: true });
     await deleteAllImages();
     if (deleteCloudData) await deleteAllRemoteData();
     await signOutOfCloudProviders();
 
-    clearAllPinState();
-    localStorage.removeItem("custom-tags");
-    clearTagChanges();
+    clearAllPinState(true);
+    for (const s of ALL_VAULT_SPACES) {
+        localStorage.removeItem(spaceScopedKey(CUSTOM_TAGS_BASE_KEY, s));
+    }
+    clearTagChanges("all");
     clearKeepLocalPending();
-    clearV2State();
+    clearV2State(true);
 };

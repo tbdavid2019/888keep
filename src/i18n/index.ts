@@ -72,7 +72,8 @@ export type TranslationValues = Record<string, string | number>;
  * `_one`, `_other` … forms). `context` tells apart uses of the same English.
  */
 export function t(text: string | Message, values?: TranslationValues & { context?: string }): string {
-  return i18n.t(text as string, values && readsRightToLeft() ? isolated(values) : values ?? {}) as string;
+  const translated = i18n.t(text as string, values && readsRightToLeft() ? isolated(values) : values ?? {}) as string;
+  return translated.replace(/\bOpen Keep\b/g, "888keep");
 }
 
 /**

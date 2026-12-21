@@ -15,14 +15,18 @@ import {
     checkCfVaultMasterKey,
     checkCfVaultMasterKeyV2,
     clearLocalVaultCache,
+    configureCfVaultImageFetcher,
     getStoredActiveSpace,
     getStoredActiveUserId,
+    prepareWarmSpaceSwitch,
     setStoredActiveSpace,
     setStoredActiveUserId,
     syncNotesWithCfVault,
     type VaultSpace,
 } from "@/lib/cf-vault";
 import { awaitActiveCloudSyncs, runCloudSync } from "@/lib/cloud-sync-runner";
+import { initializeDatabase } from "@/lib/note-storage";
+import { getSessionPin, isPinKeyEnabled } from "@/lib/pin";
 import {
     getSyncSessionEpoch,
     hasLocalVaultDirty,
@@ -31,6 +35,7 @@ import {
     markPostSwitchCloudSyncComplete,
 } from "@/lib/cloud-sync-state";
 import { awaitPendingWrites, hasPendingWrites } from "@/lib/pending-writes";
+import { spaceScopedKey } from "@/lib/space-storage";
 import { vt } from "@/lib/vault-i18n";
 import { showError, showSuccess } from "@/utils/toast";
 
@@ -91,7 +96,7 @@ const runDirectSpaceSync = async (
         {
             provider: "cloudflare",
             label,
-            lastSyncedKey: CF_VAULT_LAST_SYNCED_KEY,
+            lastSyncedKey: spaceScopedKey(CF_VAULT_LAST_SYNCED_KEY, space),
             successMessage: space === "family" ? vt("sync.familyDone") : vt("sync.personalDone"),
             failureMessage: vt("sync.failed", { label }),
             permissionMessage: vt("sync.noPermission"),
@@ -362,31 +367,25 @@ export const VaultAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                         }
                     }
                 }
-                // No unsynced local edits remain (or switch was forced): abort any idle pull and drain writes before wiping cache.
+                // 2. Abort any stale requests, drain writes, and keep both spaces' IndexedDB caches warm during switch.
                 invalidateSyncSessions();
                 await awaitPendingWrites();
+                prepareWarmSpaceSwitch();
 
-                // 2. Barrier sibling tabs via both BroadcastChannel and localStorage fallback BEFORE wiping shared IndexedDB.
+                // 3. Commit target space while sibling tabs unmount cleanly on barrier.
                 setBarrierStorage(true);
                 channelRef.current?.postMessage({ type: "space-switching" });
-                try {
-                    await clearLocalVaultCache();
-                } catch (wipeErr) {
-                    console.error("Failed to clear local cache during space switch:", wipeErr);
-                    // Because the previous space was flushed in step 1, pull it back from R2 to recover any partially wiped rows.
-                    if (cloudVaultEnabled) {
-                        await runDirectSpaceSync(activeSpace, user.id, handleSessionExpired).catch(() => {});
-                        window.dispatchEvent(new Event("notes-updated"));
-                    }
-                    setBarrierStorage(false);
-                    channelRef.current?.postMessage({ type: "space-switch-aborted" });
-                    showError(vt("sync.switchError"));
-                    return;
-                }
-
-                // 3. Commit target space ONLY AFTER the shared local cache is completely cleared.
                 setStoredActiveSpace(nextSpace);
                 setActiveSpace(nextSpace);
+                if (!isPinKeyEnabled()) {
+                    await initializeDatabase("");
+                } else {
+                    const pin = getSessionPin();
+                    if (pin) {
+                        // Target space may use a different PIN; clear/leave session key null so sync prompts instead of failing.
+                        await initializeDatabase(pin).catch(() => {});
+                    }
+                }
                 setBarrierStorage(false);
                 channelRef.current?.postMessage({ type: "space-switched", space: nextSpace });
 
@@ -420,6 +419,15 @@ export const VaultAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         },
         [activeSpace, cloudVaultEnabled, handleSessionExpired, user],
     );
+
+    useEffect(() => {
+        if (cloudVaultEnabled && user) {
+            configureCfVaultImageFetcher(activeSpace);
+        } else {
+            configureCfVaultImageFetcher(null);
+        }
+        return () => configureCfVaultImageFetcher(null);
+    }, [cloudVaultEnabled, user, activeSpace]);
 
     useEffect(() => {
         switchSpaceRef.current = switchSpace;

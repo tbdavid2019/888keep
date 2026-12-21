@@ -37,6 +37,7 @@ import {
   Power,
   KeyRound,
   Link2,
+  Globe,
 } from "lucide-react";
 import SyncDialog from "./SyncDialog";
 import LanguageSettings from "./LanguageSettings";
@@ -682,6 +683,18 @@ PIN code: ${pinCode || 'Not set'}`;
 
             <div className="flex flex-col gap-2 mt-4">
               <Label>{t("About")}</Label>
+              <a
+                href="https://david888.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2.5 rounded-md border border-input bg-muted/40 px-3 py-2.5 text-sm transition-colors hover:bg-muted"
+              >
+                <Globe className="h-4 w-4 text-brand shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-foreground">{tVault("about.poweredBy")}</div>
+                  <div className="text-xs text-muted-foreground">{tVault("about.poweredByDesc")}</div>
+                </div>
+              </a>
               <ChangelogDialog />
               {!isSelfHostedVault && (
                 <>

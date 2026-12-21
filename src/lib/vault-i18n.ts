@@ -431,6 +431,8 @@ const zhTW = {
     "batchTag.rateLimitStop": "偵測到 AI 速率或額度上限（HTTP 429），已立即停止以免浪費額度。已標記的筆記均已保存，可稍後再續標。",
     "batchTag.partialDone": "已為 {{tagged}} 篇筆記儲存分類，另有 {{failed}} 篇失敗或未完成，可稍後重試。",
     "batchTag.saveFailed": "無法將標籤寫入本地儲存（請檢查裝置儲存空間），已停止批次作業。",
+    "about.poweredBy": "技術提供：david888.com",
+    "about.poweredByDesc": "由 david888.com 提供 888keep 雲端筆記架構、AI 與即時同步技術支援",
 } as const;
 
 export type VaultMessageKey = keyof typeof zhTW;
@@ -793,6 +795,8 @@ const en: Record<VaultMessageKey, string> = {
     "batchTag.rateLimitStop": "Rate limit or quota reached (HTTP 429). Stopped immediately to protect your quota; completed notes are saved.",
     "batchTag.partialDone": "Saved tags for {{tagged}} notes; {{failed}} failed or remain incomplete. You can retry the rest.",
     "batchTag.saveFailed": "Could not save tagged notes to local storage. Batch operation stopped.",
+    "about.poweredBy": "Powered by david888.com",
+    "about.poweredByDesc": "Cloud vault, AI & fast sync engineering provided by david888.com",
 };
 
 const MESSAGES: Record<string, Partial<Record<VaultMessageKey, string>>> = {

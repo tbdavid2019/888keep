@@ -1,7 +1,8 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 
 import { t } from "@/i18n";
-import { readCustomTags } from "@/lib/custom-tags";
+import { readCustomTags, CUSTOM_TAGS_BASE_KEY } from "@/lib/custom-tags";
+import { getStoredVaultSpace, spaceScopedKey } from "@/lib/space-storage";
 import {
     loadNotes,
     saveNotesBatch,
@@ -169,7 +170,11 @@ const isDecryptError = (message: string): boolean =>
  * last-synced display key exists, so every reset/disconnect path that clears that
  * key (LockScreen, ChangePinDialog, each hook's disconnect) invalidates this too.
  */
-const syncStartedKey = (provider: CloudSyncProvider): string => `${provider}-last-sync-started-ms`;
+const scopedSyncKey = (provider: CloudSyncProvider, baseKey: string): string =>
+    provider === "cloudflare" ? spaceScopedKey(baseKey) : baseKey;
+
+const syncStartedKey = (provider: CloudSyncProvider): string =>
+    scopedSyncKey(provider, `${provider}-last-sync-started-ms`);
 
 const readLastSyncStartedAt = (adapter: CloudSyncAdapter): number | null => {
     if (!localStorage.getItem(adapter.lastSyncedKey)) return null;
@@ -186,7 +191,8 @@ const readLastSyncStartedAt = (adapter: CloudSyncAdapter): number | null => {
  * account has written since, that stands and the normal checks run. It's the same
  * public blob as the cloud key cache (see pin.ts), so keeping it exposes nothing.
  */
-const keepLocalPendingKey = (provider: CloudSyncProvider): string => `${provider}-keep-local-pending`;
+const keepLocalPendingKey = (provider: CloudSyncProvider): string =>
+    scopedSyncKey(provider, `${provider}-keep-local-pending`);
 
 /** Forget an unfinished "Keep local" (disconnect, reset). No `provider`: all of them. */
 export const clearKeepLocalPending = (provider?: CloudSyncProvider): void => {
@@ -374,8 +380,9 @@ const runCloudSyncInternal = async (
     { forceResolution, cloudPayload, providedPin, silent = false }: CloudSyncRequest = {}
 ): Promise<SyncResult> => {
     const logTag = `[${adapter.label} Sync]`;
+    const activeSyncSpace = getStoredVaultSpace();
     const sessionEpoch = getSyncSessionEpoch();
-    const syncStartDirtyToken = getLocalDirtyToken();
+    const syncStartDirtyToken = getLocalDirtyToken(activeSyncSpace);
     const isSessionStale = (): boolean => getSyncSessionEpoch() !== sessionEpoch;
     const staleAbortResult = (): SyncResult => {
         console.log(`${logTag} Aborted sync: vault session changed while sync was in-flight`);
@@ -710,7 +717,7 @@ const runCloudSyncInternal = async (
         const finalTags = Array.from(new Set([...mergedTags, ...tagsAddedDuringSync]))
             .filter((t) => !tagsRemovedDuringSync.has(t) && !deletedDuringSync.has(t))
             .sort();
-        localStorage.setItem("custom-tags", JSON.stringify(finalTags));
+        localStorage.setItem(spaceScopedKey(CUSTOM_TAGS_BASE_KEY, activeSyncSpace), JSON.stringify(finalTags));
         setCloudKeyCache(masterKeyPayload ?? verifiedPayload ?? getCloudKeyCache());
         // Unless the PIN changed while this sync ran: what it uploaded has the old wrap.
         if (getCloudKeyPushRevision() === keyRevision) setCloudKeyPushPending(false);
@@ -722,7 +729,7 @@ const runCloudSyncInternal = async (
         }
 
         if (isSessionStale()) return staleAbortResult();
-        clearLocalVaultDirtyIfClean(syncStartDirtyToken);
+        clearLocalVaultDirtyIfClean(syncStartDirtyToken, activeSyncSpace);
         // ISO, so it can be shown in whatever language the app is in later (SyncDialog).
         const now = new Date().toISOString();
         localStorage.setItem(adapter.lastSyncedKey, now);

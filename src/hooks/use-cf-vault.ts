@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import type { SyncResult } from "@/lib/note-storage";
 import { runCloudSync, type ForceResolution } from "@/lib/cloud-sync-runner";
 import { useCloudSyncState, useLastSynced } from "@/lib/cloud-sync-state";
+import { spaceScopedKey } from "@/lib/space-storage";
 import {
     CF_VAULT_LAST_SYNCED_KEY,
     CfVaultHttpError,
@@ -19,7 +20,8 @@ import { useVaultAuth } from "@/context/vault-auth-provider";
 export const useCfVault = () => {
     const { isAuthenticated, cloudVaultEnabled, activeSpace, user, handleSessionExpired } = useVaultAuth();
     const isSyncing = useCloudSyncState("cloudflare");
-    const [lastSynced, setLastSynced] = useLastSynced(CF_VAULT_LAST_SYNCED_KEY);
+    const lastSyncedKey = spaceScopedKey(CF_VAULT_LAST_SYNCED_KEY, activeSpace);
+    const [lastSynced, setLastSynced] = useLastSynced(lastSyncedKey);
 
     const isConnected = Boolean(cloudVaultEnabled && isAuthenticated && user);
 
@@ -36,11 +38,12 @@ export const useCfVault = () => {
             }
             const expectedUserId = user.id;
             const label = space === "family" ? "888keep 家庭共享" : "888keep 雲端";
+            const spaceLastSyncedKey = spaceScopedKey(CF_VAULT_LAST_SYNCED_KEY, space);
             return runCloudSync(
                 {
                     provider: "cloudflare",
                     label,
-                    lastSyncedKey: CF_VAULT_LAST_SYNCED_KEY,
+                    lastSyncedKey: spaceLastSyncedKey,
                     successMessage: space === "family" ? "家庭共享筆記已同步！" : "個人筆記已同步！",
                     failureMessage: t("{{provider}} sync failed.", { provider: label }),
                     permissionMessage: "沒有權限存取此雲端筆記空間，請重新登入。",

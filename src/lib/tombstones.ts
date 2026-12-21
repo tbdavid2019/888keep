@@ -1,6 +1,7 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 import type { TagChange, Tombstone } from "@/types/note";
 import { markLocalVaultDirty } from "@/lib/cloud-sync-state";
+import { ALL_VAULT_SPACES, spaceScopedKey, type VaultSpace } from "@/lib/space-storage";
 
 /**
  * Local store of tombstones: ids of notes this device has permanently deleted,
@@ -15,9 +16,11 @@ const STORAGE_KEY = "open-keep-tombstones";
 /** How long a tombstone is kept. Every device that syncs within this window sees it. */
 export const TOMBSTONE_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 
+const storageKey = (space?: VaultSpace) => spaceScopedKey(STORAGE_KEY, space);
+
 export const readTombstones = (): Tombstone[] => {
     try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(storageKey());
         if (!raw) return [];
         return normalizeTombstones(JSON.parse(raw));
     } catch {
@@ -27,7 +30,7 @@ export const readTombstones = (): Tombstone[] => {
 
 export const writeTombstones = (tombstones: Tombstone[]): void => {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(tombstones));
+        localStorage.setItem(storageKey(), JSON.stringify(tombstones));
     } catch (error) {
         console.error("Failed to save tombstones:", error);
     }
@@ -38,8 +41,15 @@ export const recordTombstone = (id: string, deletedAt: number = Date.now()): voi
     writeTombstones(mergeTombstones(readTombstones(), [{ id, deletedAt }]));
 };
 
-export const clearTombstones = (): void => {
-    localStorage.removeItem(STORAGE_KEY);
+export const clearTombstones = (options?: { allSpaces?: boolean }): void => {
+    if (options?.allSpaces) {
+        for (const s of ALL_VAULT_SPACES) {
+            localStorage.removeItem(storageKey(s));
+            clearTagChanges(s);
+        }
+        return;
+    }
+    localStorage.removeItem(storageKey());
     clearTagChanges();
 };
 
@@ -52,9 +62,11 @@ export const clearTombstones = (): void => {
 
 const TAG_CHANGES_KEY = "open-keep-tag-changes";
 
+const tagChangesKey = (space?: VaultSpace) => spaceScopedKey(TAG_CHANGES_KEY, space);
+
 export const readTagChanges = (): TagChange[] => {
     try {
-        const raw = localStorage.getItem(TAG_CHANGES_KEY);
+        const raw = localStorage.getItem(tagChangesKey());
         if (!raw) return [];
         return normalizeTagChanges(JSON.parse(raw));
     } catch {
@@ -64,7 +76,7 @@ export const readTagChanges = (): TagChange[] => {
 
 export const writeTagChanges = (changes: TagChange[]): void => {
     try {
-        localStorage.setItem(TAG_CHANGES_KEY, JSON.stringify(changes));
+        localStorage.setItem(tagChangesKey(), JSON.stringify(changes));
     } catch (error) {
         console.error("Failed to save label changes:", error);
     }
@@ -75,8 +87,14 @@ export const recordTagChange = (name: string, deleted: boolean, at: number = Dat
     writeTagChanges(mergeTagChanges(readTagChanges(), [{ name, deleted, at }]));
 };
 
-export const clearTagChanges = (): void => {
-    localStorage.removeItem(TAG_CHANGES_KEY);
+export const clearTagChanges = (space?: VaultSpace | "all"): void => {
+    if (space === "all") {
+        for (const s of ALL_VAULT_SPACES) {
+            localStorage.removeItem(tagChangesKey(s));
+        }
+        return;
+    }
+    localStorage.removeItem(tagChangesKey(space));
 };
 
 /** Latest change per name. On an exact tie a delete wins, since it was deliberate. */

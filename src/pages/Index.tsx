@@ -37,7 +37,8 @@ import { getRuntimeConfig } from "@/lib/runtime-config";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import DesktopSidebar from "@/components/DesktopSidebar";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { readCustomTags } from "@/lib/custom-tags";
+import { readCustomTags, CUSTOM_TAGS_BASE_KEY } from "@/lib/custom-tags";
+import { spaceScopedKey } from "@/lib/space-storage";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useFlipLayout } from "@/hooks/use-flip-layout";
 import { NoteContainerTransform } from "@/lib/container-transform";
@@ -169,7 +170,7 @@ const Index = () => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    localStorage.setItem("custom-tags", JSON.stringify(customTags));
+    localStorage.setItem(spaceScopedKey(CUSTOM_TAGS_BASE_KEY), JSON.stringify(customTags));
   }, [customTags]);
 
   useEffect(() => {
@@ -312,7 +313,7 @@ const Index = () => {
 
     // Guard kept deliberately: when the key is absent (a reset flow removes it)
     // the previous behaviour was to leave in-memory tags alone, not clear them.
-    if (localStorage.getItem("custom-tags") !== null) {
+    if (localStorage.getItem(spaceScopedKey(CUSTOM_TAGS_BASE_KEY)) !== null) {
       setCustomTags(readCustomTags());
     }
   }, []);

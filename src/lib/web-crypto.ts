@@ -1,7 +1,11 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 
+import { ALL_VAULT_SPACES, spaceScopedKey, type VaultSpace } from "@/lib/space-storage";
+
 const SALT_KEY = "kdf_salt";
 const ENCRYPTED_MASTER_KEY_V2 = "encrypted_master_key_v2";
+const saltKey = (space?: VaultSpace) => spaceScopedKey(SALT_KEY, space);
+const masterKeyV2Key = (space?: VaultSpace) => spaceScopedKey(ENCRYPTED_MASTER_KEY_V2, space);
 const ITERATIONS = 10000;
 const KEY_LENGTH = 256; // bits
 
@@ -27,13 +31,13 @@ const decodeBase64 = (base64: string): ArrayBuffer => {
 };
 
 const getOrGenerateSalt = (): Uint8Array => {
-    const existing = localStorage.getItem(SALT_KEY);
+    const existing = localStorage.getItem(saltKey());
     if (existing) {
         return new Uint8Array(decodeBase64(existing));
     }
     const salt = new Uint8Array(16);
     crypto.getRandomValues(salt);
-    localStorage.setItem(SALT_KEY, encodeBase64(salt.buffer));
+    localStorage.setItem(saltKey(), encodeBase64(salt.buffer));
     return salt;
 };
 
@@ -115,11 +119,11 @@ const decryptWithKEK = async (encryptedBase64: string, kek: CryptoKey): Promise<
 };
 
 export const hasV2KeyWeb = (): boolean => {
-    return localStorage.getItem(ENCRYPTED_MASTER_KEY_V2) !== null;
+    return localStorage.getItem(masterKeyV2Key()) !== null;
 };
 
 export const getMasterKeyForPinWeb = async (pin: string): Promise<ArrayBuffer> => {
-    const v2Encoded = localStorage.getItem(ENCRYPTED_MASTER_KEY_V2);
+    const v2Encoded = localStorage.getItem(masterKeyV2Key());
     if (v2Encoded) {
         try {
             const kek = await deriveLocalKEK(pin);
@@ -133,7 +137,7 @@ export const getMasterKeyForPinWeb = async (pin: string): Promise<ArrayBuffer> =
                     // Re-encrypt with the new effective pin to migrate it
                     const newKek = await deriveLocalKEK(pin);
                     const newEncrypted = await encryptWithKEK(decrypted, newKek);
-                    localStorage.setItem(ENCRYPTED_MASTER_KEY_V2, newEncrypted);
+                    localStorage.setItem(masterKeyV2Key(), newEncrypted);
                     
                     return decrypted;
                 } catch (legacyError) {
@@ -171,7 +175,7 @@ export const initializeDatabaseWeb = async (pin: string): Promise<void> => {
         
         const kek = await deriveLocalKEK(pin);
         const encrypted = await encryptWithKEK(masterKeyBuffer.buffer, kek);
-        localStorage.setItem(ENCRYPTED_MASTER_KEY_V2, encrypted);
+        localStorage.setItem(masterKeyV2Key(), encrypted);
         await storeSessionMasterKey(masterKeyBuffer.buffer);
     } else {
         const masterKeyBuffer = await getMasterKeyForPinWeb(pin);
@@ -204,7 +208,7 @@ export const importCloudMasterKeyWeb = async (payload: string, pin: string, kek?
 
     const localKEK = await deriveLocalKEK(pin);
     const encryptedLocal = await encryptWithKEK(masterKeyBuffer, localKEK);
-    localStorage.setItem(ENCRYPTED_MASTER_KEY_V2, encryptedLocal);
+    localStorage.setItem(masterKeyV2Key(), encryptedLocal);
 
     await storeSessionMasterKey(masterKeyBuffer);
 };
@@ -242,7 +246,7 @@ export const changeEncryptionKeyWeb = async (oldPin: string, newPin: string): Pr
     const masterKeyBuffer = await getMasterKeyForPinWeb(oldPin);
     const newLocalKEK = await deriveLocalKEK(newPin);
     const encryptedLocal = await encryptWithKEK(masterKeyBuffer, newLocalKEK);
-    localStorage.setItem(ENCRYPTED_MASTER_KEY_V2, encryptedLocal);
+    localStorage.setItem(masterKeyV2Key(), encryptedLocal);
 };
 
 export const encryptDataWeb = async (data: string): Promise<string> => {
@@ -302,8 +306,20 @@ export const decryptDataWeb = async (encryptedBase64: string): Promise<string> =
     return dec.decode(plaintextBytes);
 };
 
-export const clearWebCryptoKeys = (): void => {
-    localStorage.removeItem(ENCRYPTED_MASTER_KEY_V2);
-    localStorage.removeItem(SALT_KEY);
+/** Clear only the in-memory session master key (used during warm space switches without wiping persisted keys). */
+export const clearWebSessionMasterKey = (): void => {
+    sessionMasterKey = null;
+};
+
+export const clearWebCryptoKeys = (allSpaces = false): void => {
+    if (allSpaces) {
+        for (const s of ALL_VAULT_SPACES) {
+            localStorage.removeItem(masterKeyV2Key(s));
+            localStorage.removeItem(saltKey(s));
+        }
+    } else {
+        localStorage.removeItem(masterKeyV2Key());
+        localStorage.removeItem(saltKey());
+    }
     sessionMasterKey = null;
 };

@@ -17,14 +17,22 @@ import { isSameOriginRequest, jsonResponse, safeDecodeURIComponent, setSecurityH
 export const ALLOWED_SPACES = new Set(["personal", "family"]);
 const ALLOWED_FILES = new Set([
     "notes.json",
+    "notes_manifest.json",
     "encrypted_master_key.json",
     "encrypted_master_key_v2.json",
 ]);
+const CHUNK_FILE_RE = /^notes_chunk_[0-9a-f]{1,2}(?:_[0-9a-f]{8,32})?\.json$/;
+const BLOB_ID_RE = /^img_[a-zA-Z0-9-]{4,80}$/;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MiB
 const sharedDecoder = new TextDecoder();
 
 export const vaultKeyFor = (space, userId, fileName = "notes.json") =>
     space === "personal" ? `users/${userId}/${fileName}` : `shared/family/${fileName}`;
+
+const vaultBlobKeyFor = (space, userId, blobId) =>
+    space === "personal" ? `users/${userId}/blobs/${blobId}` : `shared/family/blobs/${blobId}`;
+
+const isAllowedFile = (fileName) => ALLOWED_FILES.has(fileName) || CHUNK_FILE_RE.test(fileName);
 
 const isKeyFile = (fileName) =>
     fileName === "encrypted_master_key.json" || fileName === "encrypted_master_key_v2.json";
@@ -32,13 +40,43 @@ const isKeyFile = (fileName) =>
 const isValidNotesPayload = (parsed) => {
     if (typeof parsed === "string") return parsed.length > 0; // encrypted base64/JSON blob
     if (Array.isArray(parsed)) return true; // legacy array format
-    if (parsed && typeof parsed === "object" && Array.isArray(parsed.notes)) return true; // current formatVersion 1-3
+    if (parsed && typeof parsed === "object" && Array.isArray(parsed.notes)) return true; // current formatVersion 1-4 or chunk
     return false;
+};
+
+const isValidManifestPayload = (parsed) => {
+    if (typeof parsed === "string") return parsed.length > 0; // encrypted manifest blob
+    return (
+        parsed !== null &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        parsed.sharded === true &&
+        parsed.shards !== null &&
+        typeof parsed.shards === "object" &&
+        !Array.isArray(parsed.shards)
+    );
+};
+
+const isValidBlobPayload = (parsed) => {
+    if (typeof parsed === "string") return parsed.length > 0;
+    return (
+        parsed !== null &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        typeof parsed.data === "string" &&
+        parsed.data.length > 0
+    );
 };
 
 const isValidKeyPayload = (parsed) => {
     if (typeof parsed === "string") return parsed.length > 0;
     return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+};
+
+const isValidFilePayload = (fileName, parsed) => {
+    if (isKeyFile(fileName)) return isValidKeyPayload(parsed);
+    if (fileName === "notes_manifest.json") return isValidManifestPayload(parsed);
+    return isValidNotesPayload(parsed);
 };
 
 export const handleVaultApi = async (request, env, url) => {
@@ -62,16 +100,23 @@ export const handleVaultApi = async (request, env, url) => {
         return jsonResponse({ error: "Active account changed in another tab. Please reload." }, 409);
     }
 
-    // Expected path: /api/vault/:space/files/:fileName
-    const match = url.pathname.match(/^\/api\/vault\/([^/]+)\/files\/([^/]+)$/);
+    // Expected path: /api/vault/:space/(files|blobs)/:target
+    const match = url.pathname.match(/^\/api\/vault\/([^/]+)\/(files|blobs)\/([^/]+)$/);
     if (!match) {
         return jsonResponse({ error: "Not found." }, 404);
     }
 
     const space = safeDecodeURIComponent(match[1]);
-    const fileName = safeDecodeURIComponent(match[2]);
+    const resourceKind = match[2];
+    const targetName = safeDecodeURIComponent(match[3]);
 
-    if (!space || !fileName || !ALLOWED_SPACES.has(space) || !ALLOWED_FILES.has(fileName)) {
+    const isBlobRoute = resourceKind === "blobs";
+    if (
+        !space ||
+        !targetName ||
+        !ALLOWED_SPACES.has(space) ||
+        (isBlobRoute ? !BLOB_ID_RE.test(targetName) : !isAllowedFile(targetName))
+    ) {
         return jsonResponse({ error: "Invalid vault space or file name." }, 400);
     }
 
@@ -86,7 +131,8 @@ export const handleVaultApi = async (request, env, url) => {
         return jsonResponse({ error: "Active vault space changed in another tab. Please reload." }, 409);
     }
 
-    const key = vaultKeyFor(space, user.id, fileName);
+    const fileName = targetName;
+    const key = isBlobRoute ? vaultBlobKeyFor(space, user.id, targetName) : vaultKeyFor(space, user.id, fileName);
 
     if (method === "GET" || method === "HEAD") {
         const obj = await env.VAULT.get(key);
@@ -113,7 +159,9 @@ export const handleVaultApi = async (request, env, url) => {
             return new Response(null, { status: 304, headers });
         }
 
-        // Always serve fixed application/json + nosniff (never trust stored/client Content-Type)
+        // Always serve fixed application/json + nosniff (never trust stored/client Content-Type).
+        // Use no-store because client IndexedDB/image caches handle reuse safely per space/account/key,
+        // preventing stale ciphertext after key rotation or cross-account browser HTTP cache hits.
         const headers = new Headers({
             "Content-Type": "application/json; charset=utf-8",
             "Content-Disposition": "attachment",
@@ -132,7 +180,7 @@ export const handleVaultApi = async (request, env, url) => {
 
     if (method === "PUT") {
         // Only admins may overwrite shared family encryption master-key files
-        if (space === "family" && isKeyFile(fileName) && user.role !== "admin") {
+        if (!isBlobRoute && space === "family" && isKeyFile(fileName) && user.role !== "admin") {
             return jsonResponse({ error: "Only administrators can modify shared family encryption keys." }, 403);
         }
 
@@ -157,7 +205,7 @@ export const handleVaultApi = async (request, env, url) => {
                 return jsonResponse({ error: "Vault file content cannot be empty." }, 400);
             }
             const parsed = JSON.parse(text);
-            const valid = isKeyFile(fileName) ? isValidKeyPayload(parsed) : isValidNotesPayload(parsed);
+            const valid = isBlobRoute ? isValidBlobPayload(parsed) : isValidFilePayload(fileName, parsed);
             if (!valid) {
                 return jsonResponse({ error: "Invalid vault file payload structure." }, 400);
             }

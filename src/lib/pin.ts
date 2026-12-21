@@ -23,6 +23,7 @@
 import { t } from "@/i18n";
 import { Biometrics } from "@/lib/biometrics";
 import { normalizeCloudMasterKeyPayload } from "@/lib/cloud-master-key";
+import { ALL_VAULT_SPACES, spaceScopedKey } from "@/lib/space-storage";
 
 export const ENCRYPTION_ENABLED_KEY = "app-encryption-enabled";
 export const APP_LOCK_ENABLED_KEY = "app-lock-enabled";
@@ -47,16 +48,16 @@ const LEGACY_APP_LOCK_PIN_KEY = "app-lock-passcode";
 // written the PIN key setting follows the encryption flag.
 
 export const isEncryptionEnabled = (): boolean =>
-    localStorage.getItem(ENCRYPTION_ENABLED_KEY) === "true";
+    localStorage.getItem(spaceScopedKey(ENCRYPTION_ENABLED_KEY)) === "true";
 
 /** Whether this device's key is locked with its PIN, so the PIN is needed to read or export it. */
 export const isPinKeyEnabled = (): boolean => {
-    const value = localStorage.getItem(PIN_KEY_ENABLED_KEY);
+    const value = localStorage.getItem(spaceScopedKey(PIN_KEY_ENABLED_KEY));
     return value === null ? isEncryptionEnabled() : value === "true";
 };
 
 export const setPinKeyEnabled = (enabled: boolean): void => {
-    localStorage.setItem(PIN_KEY_ENABLED_KEY, String(enabled));
+    localStorage.setItem(spaceScopedKey(PIN_KEY_ENABLED_KEY), String(enabled));
     window.dispatchEvent(new Event(ENCRYPTION_CHANGED_EVENT));
 };
 
@@ -70,8 +71,9 @@ export const fixPinKeySetting = (): void => setPinKeyEnabled(isPinKeyEnabled());
 export const ENCRYPTION_CHANGED_EVENT = "open-keep-encryption-changed";
 
 export const setEncryptionEnabled = (enabled: boolean): void => {
-    if (enabled) localStorage.setItem(ENCRYPTION_ENABLED_KEY, "true");
-    else localStorage.removeItem(ENCRYPTION_ENABLED_KEY);
+    const key = spaceScopedKey(ENCRYPTION_ENABLED_KEY);
+    if (enabled) localStorage.setItem(key, "true");
+    else localStorage.removeItem(key);
     window.dispatchEvent(new Event(ENCRYPTION_CHANGED_EVENT));
 };
 
@@ -192,10 +194,11 @@ const CLOUD_KEY_PUSH_PENDING_KEY = "cloud-key-push-pending";
 
 // Normalized on reading too: Android versions up to 6.4.3 stored it with line breaks.
 export const getCloudKeyCache = (): string | null =>
-    normalizeCloudMasterKeyPayload(localStorage.getItem(CLOUD_KEY_CACHE_KEY));
+    normalizeCloudMasterKeyPayload(localStorage.getItem(spaceScopedKey(CLOUD_KEY_CACHE_KEY)));
 export const setCloudKeyCache = (payload: string | null): void => {
-    if (payload) localStorage.setItem(CLOUD_KEY_CACHE_KEY, payload);
-    else localStorage.removeItem(CLOUD_KEY_CACHE_KEY);
+    const key = spaceScopedKey(CLOUD_KEY_CACHE_KEY);
+    if (payload) localStorage.setItem(key, payload);
+    else localStorage.removeItem(key);
 };
 
 // The PIN the cloud copy was wrapped under before the local change, for when
@@ -211,9 +214,9 @@ let pushFromPin: string | null = null;
 let pushRevision = 0;
 export const getCloudKeyPushRevision = (): number => pushRevision;
 
-export const isCloudKeyPushPending = (): boolean => localStorage.getItem(CLOUD_KEY_PUSH_PENDING_KEY) !== null;
+export const isCloudKeyPushPending = (): boolean => localStorage.getItem(spaceScopedKey(CLOUD_KEY_PUSH_PENDING_KEY)) !== null;
 export const getCloudKeyPushFromPin = (): string | null =>
-    localStorage.getItem(CLOUD_KEY_PUSH_PENDING_KEY) === "from-empty" ? "" : pushFromPin;
+    localStorage.getItem(spaceScopedKey(CLOUD_KEY_PUSH_PENDING_KEY)) === "from-empty" ? "" : pushFromPin;
 
 /** `fromPin`: the PIN the key was wrapped under before this change. */
 export const setCloudKeyPushPending = (pending: boolean, fromPin?: string): void => {
@@ -221,8 +224,9 @@ export const setCloudKeyPushPending = (pending: boolean, fromPin?: string): void
     // Two changes before a sync: the cloud copy still has the wrap from before the first.
     if (pending && isCloudKeyPushPending()) return;
     pushFromPin = pending ? (fromPin ?? null) : null;
-    if (!pending) localStorage.removeItem(CLOUD_KEY_PUSH_PENDING_KEY);
-    else localStorage.setItem(CLOUD_KEY_PUSH_PENDING_KEY, fromPin === "" ? "from-empty" : "true");
+    const key = spaceScopedKey(CLOUD_KEY_PUSH_PENDING_KEY);
+    if (!pending) localStorage.removeItem(key);
+    else localStorage.setItem(key, fromPin === "" ? "from-empty" : "true");
 };
 
 // ── Reset & migration ─────────────────────────────────────────────
@@ -250,8 +254,8 @@ export const deleteBiometricCredential = async (): Promise<void> => {
     }
 };
 
-export const clearAllPinState = (): void => {
-    [
+export const clearAllPinState = (allSpaces = false): void => {
+    const keys = [
         ENCRYPTION_ENABLED_KEY,
         PIN_KEY_ENABLED_KEY,
         APP_LOCK_ENABLED_KEY,
@@ -261,7 +265,14 @@ export const clearAllPinState = (): void => {
         CLOUD_KEY_PUSH_PENDING_KEY,
         LEGACY_ENCRYPTION_PIN_KEY,
         LEGACY_APP_LOCK_PIN_KEY,
-    ].forEach((key) => localStorage.removeItem(key));
+    ];
+    if (allSpaces) {
+        for (const s of ALL_VAULT_SPACES) {
+            keys.forEach((key) => localStorage.removeItem(spaceScopedKey(key, s)));
+        }
+    } else {
+        keys.forEach((key) => localStorage.removeItem(spaceScopedKey(key)));
+    }
     sessionPin = null;
     // The native call is sent now; a reload straight after doesn't cancel it.
     void disableBiometrics();

@@ -5,6 +5,7 @@ import { normalizeTagChanges, normalizeTombstones } from "@/lib/tombstones";
 import { isEncryptionEnabled } from "@/lib/pin";
 import { isSameSyncData, type SyncData } from "@/lib/sync-merge";
 import { sanitizePosition } from "@/lib/note-order";
+import { spaceScopedKey } from "@/lib/space-storage";
 
 /**
  * The cloud notes file format, shared by every provider. Each provider owns only
@@ -50,19 +51,21 @@ const wroteCurrentKey = (provider: string) => `${provider}-cloud-format-current`
  * it read was an older version's, written since this device last left a current one.
  */
 export const noteCloudWriter = (provider: string, remoteFormatVersion: number | undefined): void => {
+    const oldWriterKey = spaceScopedKey(OLD_WRITER_SEEN_AT_KEY);
+    const wroteKey = spaceScopedKey(wroteCurrentKey(provider));
     if (
         remoteFormatVersion !== undefined &&
         remoteFormatVersion < FORMAT_VERSION &&
-        localStorage.getItem(wroteCurrentKey(provider)) === "true"
+        localStorage.getItem(wroteKey) === "true"
     ) {
-        localStorage.setItem(OLD_WRITER_SEEN_AT_KEY, String(Date.now()));
+        localStorage.setItem(oldWriterKey, String(Date.now()));
     }
-    localStorage.setItem(wroteCurrentKey(provider), "true");
+    localStorage.setItem(wroteKey, "true");
 };
 
 /** Whether an older app version wrote to the cloud copy in the last two weeks. */
 export const hasRecentOldWriter = (): boolean => {
-    const at = Number(localStorage.getItem(OLD_WRITER_SEEN_AT_KEY));
+    const at = Number(localStorage.getItem(spaceScopedKey(OLD_WRITER_SEEN_AT_KEY)));
     return Number.isFinite(at) && at > 0 && Date.now() - at < 14 * 24 * 60 * 60 * 1000;
 };
 

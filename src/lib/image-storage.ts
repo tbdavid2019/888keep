@@ -19,6 +19,41 @@ const IMAGE_PATH_RE = /^images\/img_[a-zA-Z0-9-]+\.jpg$/;
 export const isValidImagePath = (path: unknown): path is string =>
   typeof path === "string" && IMAGE_PATH_RE.test(path);
 
+/** Extract R2 blob identifier ("img_...") from a stored local image path ("images/img_....jpg"). */
+export const blobIdFromImagePath = (path: string): string | null => {
+  if (!isValidImagePath(path)) return null;
+  return path.slice("images/".length, -".jpg".length);
+};
+
+type CloudImageFetcher = (path: string) => Promise<string | null>;
+let cloudImageFetcher: CloudImageFetcher | null = null;
+const inFlightCloudImages = new Map<string, Promise<string | null>>();
+const missingCloudImageCooldown = new Map<string, number>();
+const MISSING_CLOUD_IMAGE_COOLDOWN_MS = 60_000;
+
+/** Register or clear an on-demand cloud blob fetcher used when an image isn't cached locally yet. */
+export const registerCloudImageFetcher = (fetcher: CloudImageFetcher | null): void => {
+  cloudImageFetcher = fetcher;
+  inFlightCloudImages.clear();
+  missingCloudImageCooldown.clear();
+};
+
+/** Persist a plain JPEG base64 payload fetched from the cloud into local Filesystem storage. */
+export const writeImageFromCloud = async (path: string, plainBase64: string): Promise<void> => {
+  assertValidImagePath(path);
+  const startEpoch = imageResetEpoch;
+  const stored = await toStoredData(plainBase64);
+  await trackPendingWrite(serialized(async () => {
+    if (imageResetEpoch !== startEpoch) return;
+    await Filesystem.writeFile({
+      path,
+      data: stored,
+      directory: Directory.Data,
+      recursive: true,
+    });
+  }));
+};
+
 const assertValidImagePath = (path: string): void => {
   if (!isValidImagePath(path)) throw new Error(`Invalid image path: ${path}`);
 };
@@ -241,7 +276,27 @@ export const getImageSrc = async (path: string): Promise<string> => {
     return Capacitor.convertFileSrc(uri);
   }
 
-  return `data:image/jpeg;base64,${await readImageBase64(path)}`;
+  try {
+    return `data:image/jpeg;base64,${await readImageBase64(path)}`;
+  } catch (localErr) {
+    const fetcher = cloudImageFetcher;
+    if (fetcher && Date.now() >= (missingCloudImageCooldown.get(path) ?? 0)) {
+      let pending = inFlightCloudImages.get(path);
+      if (!pending) {
+        pending = fetcher(path).finally(() => {
+          inFlightCloudImages.delete(path);
+        });
+        inFlightCloudImages.set(path, pending);
+      }
+      const plainBase64 = await pending;
+      if (plainBase64) {
+        await writeImageFromCloud(path, plainBase64).catch(() => {});
+        return `data:image/jpeg;base64,${plainBase64}`;
+      }
+      missingCloudImageCooldown.set(path, Date.now() + MISSING_CLOUD_IMAGE_COOLDOWN_MS);
+    }
+    throw localErr;
+  }
 };
 
 /** Delete every stored image, for a reset that deletes the notes they belong to. */
@@ -304,12 +359,7 @@ export const restoreImagesFromBase64 = async (
         continue;
       }
       const base64 = data.includes(",") ? data.split(",")[1] : data;
-      await Filesystem.writeFile({
-        path: id,
-        data: await toStoredData(base64),
-        directory: Directory.Data,
-        recursive: true,
-      });
+      await writeImageFromCloud(id, base64);
       paths.push(id);
     } catch (e) {
       console.warn("Could not restore image from sync:", id, e);
