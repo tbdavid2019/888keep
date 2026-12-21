@@ -59,10 +59,34 @@ const parseCsvSet = (raw, allowed) =>
             .filter((s) => allowed.has(s)),
     );
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+
+const parseStrictInt = (raw) => {
+    if (typeof raw === "number") return Number.isInteger(raw) ? raw : NaN;
+    if (typeof raw === "string" && /^\d+$/.test(raw.trim())) return Number(raw.trim());
+    return NaN;
+};
+
+const parseExpiresAt = (rawExpiresInDays, now) => {
+    if (rawExpiresInDays === undefined || rawExpiresInDays === null || rawExpiresInDays === "") {
+        return { ok: true, expiresAt: null };
+    }
+    const expiresInDays = parseStrictInt(rawExpiresInDays);
+    if (expiresInDays === 0) {
+        return { ok: true, expiresAt: null };
+    }
+    if (!Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > 3650) {
+        return { ok: false, error: "expiresInDays must be an integer between 1 and 3650 (or 0 for no expiry)." };
+    }
+    return { ok: true, expiresAt: now + expiresInDays * DAY_MS };
+};
+
 /**
  * Authenticated session endpoints for managing personal LLM API tokens:
  *   GET    /api/auth/tokens
  *   POST   /api/auth/tokens
+ *   POST   /api/auth/tokens/:id/rotate
  *   DELETE /api/auth/tokens/:id
  */
 export const handleTokenManagement = async (request, env, url) => {
@@ -99,9 +123,12 @@ export const handleTokenManagement = async (request, env, url) => {
     }
 
     if (url.pathname === "/api/auth/tokens" && method === "POST") {
-        const parsed = await readBoundedJson(request, MAX_AGENT_BODY_BYTES);
-        if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status);
-        const body = parsed.data && typeof parsed.data === "object" ? parsed.data : {};
+        let body = {};
+        if (request.body && request.headers.get("content-length") !== "0") {
+            const parsed = await readBoundedJson(request, MAX_AGENT_BODY_BYTES);
+            if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status);
+            body = parsed.data && typeof parsed.data === "object" ? parsed.data : {};
+        }
 
         const name = typeof body.name === "string" ? body.name.trim().slice(0, 64) : "";
         if (!name) return jsonResponse({ error: "Token name is required." }, 400);
@@ -119,16 +146,9 @@ export const handleTokenManagement = async (request, env, url) => {
         const uniqueSpaces = Array.from(new Set(reqSpaces));
         const spacesStr = uniqueSpaces.join(",");
 
-        // Strict expiresInDays validation: omitted/null/0 means no expiry; otherwise integer 1..3650 days
         const now = Date.now();
-        let expiresAt = null;
-        if (body.expiresInDays !== undefined && body.expiresInDays !== null && body.expiresInDays !== "" && body.expiresInDays !== 0) {
-            const expiresInDays = Number(body.expiresInDays);
-            if (!Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > 3650) {
-                return jsonResponse({ error: "expiresInDays must be an integer between 1 and 3650 (or 0 for no expiry)." }, 400);
-            }
-            expiresAt = now + expiresInDays * 24 * 60 * 60 * 1000;
-        }
+        const expiry = parseExpiresAt(body.expiresInDays, now);
+        if (!expiry.ok) return jsonResponse({ error: expiry.error }, 400);
 
         const id = crypto.randomUUID();
         const rawToken = `888k_${randomBase64Url(32)}`;
@@ -139,7 +159,7 @@ export const handleTokenManagement = async (request, env, url) => {
             `INSERT INTO api_tokens (id, user_id, name, token_hash, token_prefix, scopes, spaces, expires_at, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-            .bind(id, user.id, name, tokenHash, tokenPrefix, scopesStr, spacesStr, expiresAt, now)
+            .bind(id, user.id, name, tokenHash, tokenPrefix, scopesStr, spacesStr, expiry.expiresAt, now)
             .run();
 
         return jsonResponse({
@@ -151,7 +171,128 @@ export const handleTokenManagement = async (request, env, url) => {
                 tokenPrefix,
                 scopes: Array.from(scopeSet),
                 spaces: uniqueSpaces,
-                expiresAt,
+                expiresAt: expiry.expiresAt,
+                lastUsedAt: null,
+                createdAt: now,
+            },
+        }, 201);
+    }
+
+    const rotateMatch = url.pathname.match(/^\/api\/auth\/tokens\/([^/]+)\/rotate$/);
+    if (rotateMatch && method === "POST") {
+        const tokenId = safeDecodeURIComponent(rotateMatch[1]);
+        if (!tokenId) return jsonResponse({ error: "Invalid token ID." }, 400);
+
+        let body = {};
+        if (request.body && request.headers.get("content-length") !== "0") {
+            const parsed = await readBoundedJson(request, MAX_AGENT_BODY_BYTES);
+            if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status);
+            body = parsed.data && typeof parsed.data === "object" ? parsed.data : {};
+        }
+
+        let graceHours = 0;
+        if (body.graceHours !== undefined && body.graceHours !== null && body.graceHours !== "") {
+            graceHours = parseStrictInt(body.graceHours);
+            if (!Number.isInteger(graceHours) || graceHours < 0 || graceHours > 168) {
+                return jsonResponse({ error: "graceHours must be an integer between 0 and 168." }, 400);
+            }
+        }
+
+        const existing = await env.DB.prepare(
+            `SELECT id, user_id, name, scopes, spaces, expires_at, created_at, revoked_at
+             FROM api_tokens
+             WHERE id = ? AND user_id = ?`,
+        )
+            .bind(tokenId, user.id)
+            .first();
+
+        if (!existing || existing.revoked_at !== null) {
+            return jsonResponse({ error: "Active token not found." }, 404);
+        }
+
+        const now = Date.now();
+        const origExpiresAt = existing.expires_at !== null ? Number(existing.expires_at) : null;
+        const isAlreadyExpired = origExpiresAt !== null && origExpiresAt <= now;
+
+        if (isAlreadyExpired && body.expiresInDays === undefined) {
+            return jsonResponse(
+                { error: "Expired token cannot preserve previous expiry; specify expiresInDays explicitly." },
+                409,
+            );
+        }
+
+        let nextExpiresAt = null;
+        if (body.expiresInDays !== undefined) {
+            const expiry = parseExpiresAt(body.expiresInDays, now);
+            if (!expiry.ok) return jsonResponse({ error: expiry.error }, 400);
+            nextExpiresAt = expiry.expiresAt;
+        } else {
+            // Preserve the exact existing expiry timestamp (or null for no expiry)
+            // so rotation never silently extends an active token's deadline.
+            nextExpiresAt = origExpiresAt;
+        }
+
+        // Expired tokens are always immediately revoked on regeneration instead of granting grace.
+        const effectiveGraceHours = isAlreadyExpired ? 0 : graceHours;
+        const newId = crypto.randomUUID();
+        const rawToken = `888k_${randomBase64Url(32)}`;
+        const tokenPrefix = rawToken.slice(0, 12);
+        const tokenHash = await sha256Hex(rawToken);
+
+        let graceExpiresAt = null;
+        let retireOldStmt;
+        let insertNewStmt;
+        if (effectiveGraceHours === 0) {
+            retireOldStmt = env.DB.prepare(
+                `UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+            ).bind(now, existing.id, user.id);
+            insertNewStmt = env.DB.prepare(
+                `INSERT INTO api_tokens (id, user_id, name, token_hash, token_prefix, scopes, spaces, expires_at, created_at)
+                 SELECT ?, user_id, name, ?, ?, scopes, spaces, ?, ?
+                 FROM api_tokens
+                 WHERE id = ? AND user_id = ? AND revoked_at = ?`,
+            ).bind(newId, tokenHash, tokenPrefix, nextExpiresAt, now, existing.id, user.id, now);
+        } else {
+            // Sub-second random offset creates a unique compare-and-swap value so two
+            // concurrent grace rotations can never both succeed on the same source row.
+            const subSecondJitter = (crypto.getRandomValues(new Uint32Array(1))[0] % 997) + 1;
+            const candidateGrace = now + effectiveGraceHours * HOUR_MS - subSecondJitter;
+            const cappedGrace = origExpiresAt !== null ? Math.min(origExpiresAt, candidateGrace) : candidateGrace;
+            graceExpiresAt = cappedGrace === origExpiresAt ? cappedGrace - 1 : cappedGrace;
+
+            retireOldStmt = env.DB.prepare(
+                `UPDATE api_tokens
+                 SET expires_at = ?
+                 WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at IS ?`,
+            ).bind(graceExpiresAt, existing.id, user.id, existing.expires_at);
+            insertNewStmt = env.DB.prepare(
+                `INSERT INTO api_tokens (id, user_id, name, token_hash, token_prefix, scopes, spaces, expires_at, created_at)
+                 SELECT ?, user_id, name, ?, ?, scopes, spaces, ?, ?
+                 FROM api_tokens
+                 WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at = ?`,
+            ).bind(newId, tokenHash, tokenPrefix, nextExpiresAt, now, existing.id, user.id, graceExpiresAt);
+        }
+
+        const batchRes = await env.DB.batch([retireOldStmt, insertNewStmt]);
+        const retired = Number(batchRes?.[0]?.meta?.changes || 0) === 1;
+        const inserted = Number(batchRes?.[1]?.meta?.changes || 0) === 1;
+        if (!retired || !inserted) {
+            await env.DB.prepare(`DELETE FROM api_tokens WHERE id = ?`).bind(newId).run().catch(() => {});
+            return jsonResponse({ error: "Token could not be rotated (already revoked or rotated)." }, 409);
+        }
+
+        return jsonResponse({
+            ok: true,
+            token: rawToken, // Shown ONCE
+            rotatedFromId: existing.id,
+            graceExpiresAt,
+            info: {
+                id: newId,
+                name: existing.name,
+                tokenPrefix,
+                scopes: Array.from(parseCsvSet(existing.scopes, ALLOWED_SCOPES)),
+                spaces: Array.from(parseCsvSet(existing.spaces, ALLOWED_SPACES)),
+                expiresAt: nextExpiresAt,
                 lastUsedAt: null,
                 createdAt: now,
             },

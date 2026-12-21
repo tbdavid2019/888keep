@@ -77,7 +77,19 @@ export class NoteContainerTransform {
       ],
       { duration: MORPH_MS, easing: EASING, fill: "forwards" }
     );
-    whenDone(grow, MORPH_MS, () => this.fadeOutGhost(ghost, FADE_MS));
+    whenDone(grow, MORPH_MS, () => {
+      if (this.ghost !== ghost) return;
+      // Hold the opaque ghost at 100% while the dialog finishes fading in
+      // above it (z-[52] over ghost z-51), then dissolve cleanly.
+      const settle = ghost.animate(
+        [{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }],
+        { duration: FADE_MS + 60, fill: "forwards" }
+      );
+      whenDone(settle, FADE_MS + 60, () => {
+        ghost.remove();
+        if (this.ghost === ghost) this.ghost = null;
+      });
+    });
   }
 
   /**
@@ -88,13 +100,23 @@ export class NoteContainerTransform {
   beginClose() {
     const noteId = this.noteId;
     const dialog = document.querySelector<HTMLElement>(".note-editor-dialog");
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.from = null;
     this.clearGhost();
-    if (!noteId || !dialog) return;
+    if (!noteId || !dialog) {
+      if (noteId) showCard(noteId);
+      this.noteId = null;
+      return;
+    }
 
     const from = surface(dialog);
-    const ghost = makeGhost(from);
+    // Start fully opaque behind the dialog (z-51 < dialog z-[52]) so fading the
+    // dialog content out over 100ms never exposes the scrim underneath.
+    const ghost = makeGhost(from, "1");
     this.ghost = ghost;
-    ghost.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CLOSE_FADE_MS, fill: "forwards" });
 
     // Measure the card only after the save/reorder has rendered, so the ghost
     // lands where the card now is (editing moves a note to the top).
@@ -201,7 +223,7 @@ function geometry(s: Surface): Keyframe {
   };
 }
 
-function makeGhost(s: Surface): HTMLDivElement {
+function makeGhost(s: Surface, initialOpacity = "0"): HTMLDivElement {
   const ghost = document.createElement("div");
   ghost.setAttribute("aria-hidden", "true");
   Object.assign(ghost.style, {
@@ -213,10 +235,10 @@ function makeGhost(s: Surface): HTMLDivElement {
     borderRadius: s.radius,
     backgroundColor: s.background,
     boxShadow: "var(--elevation-3)",
-    // Above the dialog scrim (z-50) so the panel isn't dimmed, below toasts.
-    zIndex: "55",
+    // Above the dialog scrim (z-50) and card grid, below .note-editor-dialog (z-[52]).
+    zIndex: "51",
     pointerEvents: "none",
-    opacity: "0",
+    opacity: initialOpacity,
   });
   document.body.appendChild(ghost);
   return ghost;

@@ -46,12 +46,26 @@
     from {
       opacity: 0;
     }
+    to {
+      opacity: 1;
+    }
   }
 
   @keyframes md3-fade-out {
+    from {
+      opacity: 1;
+    }
     to {
       opacity: 0;
     }
+  }
+
+  .note-editor-dialog[data-morph="true"][data-state="open"] {
+    animation: md3-fade-in 150ms linear 350ms both;
+  }
+
+  .note-editor-dialog[data-morph="true"][data-state="closed"] {
+    animation: md3-fade-out 100ms linear both;
   }
 
   .animate-note-exit {

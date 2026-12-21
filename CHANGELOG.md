@@ -7,6 +7,9 @@
 ## 2026-12-21
 
 ### 新增（Added）
+- **API Token 輪換（Rotate）機制與自訂有效期限**：
+  - Worker 新增 `POST /api/auth/tokens/:id/rotate` 端點（`worker/agent.js`），支援以 D1 原子交易（`env.DB.batch`）輪換 API Token，可選擇「立即作廢舊 Token」或「保留 1～168 小時寬限期（如 24 小時平滑切換）」，並支援沿用原有效期限、presets（7／30／90／365 天／永不過期）或 1～3,650 天自訂有效期限。
+  - 前端 `ApiTokensPanel`（`src/components/ApiTokensPanel.tsx`）與 `passkey-client.ts` 新增輪換確認對話框、自訂天數欄位、Token 效期狀態標籤（已過期／即將到期）與雙語翻譯（`src/lib/vault-i18n.ts`）。
 - **Google Keep 風格「繪圖記事」與快捷圖片建立**：
   - 新增 `DrawingDialog`（`src/components/DrawingDialog.tsx`）與 `src/lib/drawing-canvas.ts`，導入 **`perfect-freehand`** 套件實現依手寫速度與觸控筆壓感（`PointerEvent.pressure` + `getCoalescedEvents`）動態變化的鋼筆筆鋒，並提供螢光筆、橡皮擦、4 段筆刷粗細、10 色調色盤、4 種背景紙張（空白／方格／點陣／橫線）、100 步 Undo/Redo（支援 `⌘Z` / `Ctrl+Z`）、一鍵清除（可復原）、PNG 匯出與關閉未儲存確認對話框。
   - 繪圖完成後以與現有 `image-storage.ts` 一致的 JPEG 附件格式儲存，自動相容本地端對端加密、Cloudflare R2／WebDAV／雲端硬碟同步與卡片圖片預覽。
@@ -19,8 +22,9 @@
   - 新增 `BatchAiTagDialog`（`src/components/BatchAiTagDialog.tsx`）與純本地零額度預分類器 `src/lib/local-auto-tag.ts`（搭配 `src/lib/local-auto-tag.test.ts` 單元測試）：可由左側邊欄「AI 批次標籤」、多選工具列 `SelectionActionBar` 與「AI 筆記助手」開啟；支援先以 **0 次 AI 請求** 依既有標籤與關鍵字免費歸類，再對剩餘筆記執行 AI 批次標籤（顯示預估請求數、每批 10 篇僅取前 350 字、批間冷卻 1.5 秒、嚴格限制單篇 Fallback 並於 HTTP 429 立即停止以保護免費額度）。
 
 ### 優化與修復（Changed & Performance）
-- **標題與內文視覺區隔**：
+- **標題與內文視覺區隔及關閉轉場防閃爍優化**：
   - `NoteEditor`、`InlineNoteCreator` 與 `NoteCard`（有標題時）標題列下方加入淡雅分隔線（`border-foreground/[0.06..0.08]`）與微調間距，在亮色、暗色與所有筆記底色下皆能清楚區分標題與內文。
+  - 修復 `container-transform.ts`、`NoteEditor.tsx` 與 `globals.css` 關閉記事本時的疊層透明度交叉閃爍與 Tailwind 動畫位移衝突：改由實體幽靈層（`z-51`, `opacity: 1`）位於編輯器（`z-[52]`）正後方承接淡出與縮小縮放，消除背景遮罩透出閃暗現象。
 - **本機快取優先 + 5 分鐘自動批次雲端同步（含關閉攔截寫入）與 R2 ETag/304 快取**：
   - `Index.tsx` 將背景自動同步改為 **5 分鐘（`AUTO_SYNC_BATCH_MS = 300_000`）批次合併視窗**：所有讀寫先在本機 `localStorage` 與記憶體快取完成，無異動時 0 次 Cloudflare 請求；有異動則於 5 分鐘後統一合併同步一次，關閉單篇筆記不再立即打 Cloudflare。
   - 若使用者有未同步異動卻準備關閉／重整網頁，`beforeunload` 會彈出離開確認攔截並同步強制觸發寫入，搭配 `visibilitychange`（切背景）與 `pagehide` 自動補送；主動點擊同步、`⌘⇧S`、切換空間或登出亦會立即同步。

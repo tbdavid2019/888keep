@@ -451,6 +451,25 @@ export const createApiToken = async (payload: {
         },
     );
 
+export const rotateApiToken = async (
+    id: string,
+    payload?: {
+        graceHours?: number;
+        expiresInDays?: number | null;
+    },
+) =>
+    apiJson<{
+        ok?: boolean;
+        token?: string;
+        rotatedFromId?: string;
+        graceExpiresAt?: number | null;
+        info?: ApiTokenInfo;
+        error?: string;
+    }>(`/api/auth/tokens/${encodeURIComponent(id)}/rotate`, {
+        method: "POST",
+        body: JSON.stringify(payload ?? {}),
+    });
+
 export const revokeApiToken = async (id: string) =>
     apiJson<{ ok?: boolean; error?: string }>(`/api/auth/tokens/${encodeURIComponent(id)}`, {
         method: "DELETE",

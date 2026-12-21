@@ -2,7 +2,7 @@
 // Personal Access Token (PAT) manager for authorizing external personal LLMs via /api/agent/v1/*.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { KeyRound, Plus, Trash2, Copy, Check, Loader2, ExternalLink, AlertCircle } from "lucide-react";
+import { KeyRound, Plus, Trash2, Copy, Check, Loader2, ExternalLink, AlertCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +21,7 @@ import {
     createApiToken,
     listApiTokens,
     revokeApiToken,
+    rotateApiToken,
     type ApiTokenInfo,
 } from "@/lib/passkey-client";
 import { useVaultLocale } from "@/lib/vault-i18n";
@@ -37,14 +38,24 @@ const ApiTokensPanel: React.FC = () => {
     const [allowPersonal, setAllowPersonal] = useState(true);
     const [allowFamily, setAllowFamily] = useState(false);
     const [expiresInDays, setExpiresInDays] = useState<string>("90");
+    const [customDays, setCustomDays] = useState<string>("14");
     const [creating, setCreating] = useState(false);
     const [newRawToken, setNewRawToken] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
     const [revokeTarget, setRevokeTarget] = useState<ApiTokenInfo | null>(null);
+    const [rotateTarget, setRotateTarget] = useState<ApiTokenInfo | null>(null);
+    const [rotateGraceHours, setRotateGraceHours] = useState<string>("0");
+    const [rotateExpiryMode, setRotateExpiryMode] = useState<string>("keep");
+    const [rotateCustomDays, setRotateCustomDays] = useState<string>("90");
+    const [rotating, setRotating] = useState(false);
+    const [renderedAt, setRenderedAt] = useState<number>(() => Date.now());
     const copyTimerRef = useRef<number | null>(null);
+    const tokenBannerRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
+        const interval = window.setInterval(() => setRenderedAt(Date.now()), 60_000);
         return () => {
+            window.clearInterval(interval);
             if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
         };
     }, []);
@@ -65,6 +76,7 @@ const ApiTokensPanel: React.FC = () => {
             const res = await listApiTokens();
             if (res.ok) {
                 setTokens(res.data.tokens || []);
+                setRenderedAt(Date.now());
             } else {
                 setLoadError(true);
             }
@@ -93,15 +105,26 @@ const ApiTokensPanel: React.FC = () => {
             showError(tVault("tokens.spacesLabel"));
             return;
         }
+        let resolvedDays: number | undefined;
+        if (expiresInDays === "custom") {
+            const parsedCustom = Number(customDays);
+            if (!Number.isInteger(parsedCustom) || parsedCustom < 1 || parsedCustom > 3650) {
+                showError(tVault("tokens.customDaysInvalid"));
+                return;
+            }
+            resolvedDays = parsedCustom;
+        } else {
+            const days = Number(expiresInDays);
+            resolvedDays = Number.isFinite(days) && days > 0 ? days : undefined;
+        }
         setCreating(true);
         setNewRawToken(null);
         try {
-            const days = Number(expiresInDays);
             const res = await createApiToken({
                 name: trimmed,
                 scopes: allowWrite ? ["read", "write"] : ["read"],
                 spaces,
-                expiresInDays: Number.isFinite(days) && days > 0 ? days : undefined,
+                expiresInDays: resolvedDays,
             });
             if (!res.ok || !res.data.token) {
                 showError(res.data.error || tVault("tokens.createFailed"));
@@ -127,6 +150,54 @@ const ApiTokensPanel: React.FC = () => {
             copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
         } catch {
             showError(tVault("tokens.createFailed"));
+        }
+    };
+
+    const confirmRotate = async () => {
+        if (!rotateTarget || rotating) return;
+        let expiresInDaysPayload: number | null | undefined;
+        if (rotateExpiryMode === "keep") {
+            expiresInDaysPayload = undefined;
+        } else if (rotateExpiryMode === "0") {
+            expiresInDaysPayload = 0;
+        } else if (rotateExpiryMode === "custom") {
+            const parsedCustom = Number(rotateCustomDays);
+            if (!Number.isInteger(parsedCustom) || parsedCustom < 1 || parsedCustom > 3650) {
+                showError(tVault("tokens.customDaysInvalid"));
+                return;
+            }
+            expiresInDaysPayload = parsedCustom;
+        } else {
+            expiresInDaysPayload = Number(rotateExpiryMode);
+        }
+
+        const graceHours = Number(rotateGraceHours) || 0;
+        setRotating(true);
+        try {
+            const res = await rotateApiToken(rotateTarget.id, {
+                graceHours,
+                ...(expiresInDaysPayload !== undefined ? { expiresInDays: expiresInDaysPayload } : {}),
+            });
+            if (!res.ok || !res.data.token) {
+                showError(res.data.error || tVault("tokens.rotateFailed"));
+                return;
+            }
+            setNewRawToken(res.data.token);
+            setCopied(false);
+            setRotateTarget(null);
+            showSuccess(
+                graceHours > 0
+                    ? tVault("tokens.rotatedGraceToast", { hours: graceHours })
+                    : tVault("tokens.rotatedToast"),
+            );
+            await load();
+            requestAnimationFrame(() => {
+                tokenBannerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            });
+        } catch {
+            showError(tVault("auth.errNetwork"));
+        } finally {
+            setRotating(false);
         }
     };
 
@@ -225,11 +296,24 @@ const ApiTokensPanel: React.FC = () => {
                         onChange={(e) => setExpiresInDays(e.target.value)}
                         className="h-9 w-full rounded-md border bg-background px-2.5 text-xs"
                     >
+                        <option value="7">{tVault("tokens.expiry7")}</option>
                         <option value="30">{tVault("tokens.expiry30")}</option>
                         <option value="90">{tVault("tokens.expiry90")}</option>
                         <option value="365">{tVault("tokens.expiry365")}</option>
+                        <option value="custom">{tVault("tokens.expiryCustom")}</option>
                         <option value="0">{tVault("tokens.expiryNever")}</option>
                     </select>
+                    {expiresInDays === "custom" && (
+                        <Input
+                            type="number"
+                            min={1}
+                            max={3650}
+                            value={customDays}
+                            onChange={(e) => setCustomDays(e.target.value)}
+                            placeholder={tVault("tokens.customDaysPlaceholder")}
+                            className="h-9 text-xs"
+                        />
+                    )}
                 </div>
 
                 <Button
@@ -244,6 +328,7 @@ const ApiTokensPanel: React.FC = () => {
 
                 {newRawToken && (
                     <div
+                        ref={tokenBannerRef}
                         role="status"
                         aria-live="polite"
                         className="rounded-lg border border-brand/40 bg-brand/10 p-2.5 space-y-1.5"
@@ -286,15 +371,28 @@ const ApiTokensPanel: React.FC = () => {
                     </div>
                 ) : (
                     <div className="space-y-1.5">
-                        {tokens.map((tok) => (
+                        {tokens.map((tok) => {
+                            const isExpired = tok.expiresAt !== null && tok.expiresAt <= renderedAt;
+                            const isExpiringSoon = !isExpired && tok.expiresAt !== null && tok.expiresAt - renderedAt <= 7 * 24 * 60 * 60 * 1000;
+                            return (
                             <div
                                 key={tok.id}
                                 className="rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs"
                             >
                                 <div className="min-w-0 space-y-0.5">
-                                    <div className="font-medium truncate">
-                                        {tok.name}{" "}
-                                        <span className="font-mono text-muted-foreground">{tok.tokenPrefix}…</span>
+                                    <div className="font-medium min-w-0 flex items-center gap-1.5">
+                                        <span className="truncate">{tok.name}</span>
+                                        <span className="font-mono text-muted-foreground shrink-0">{tok.tokenPrefix}…</span>
+                                        {isExpired && (
+                                            <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive shrink-0">
+                                                {tVault("tokens.statusExpired")}
+                                            </span>
+                                        )}
+                                        {isExpiringSoon && (
+                                            <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning shrink-0">
+                                                {tVault("tokens.statusExpiringSoon")}
+                                            </span>
+                                        )}
                                     </div>
                                     <div className="text-muted-foreground">
                                         {formatScopes(tok.scopes)} · {formatSpaces(tok.spaces)}
@@ -307,19 +405,38 @@ const ApiTokensPanel: React.FC = () => {
                                             : tVault("tokens.metaNeverExpires")}
                                     </div>
                                 </div>
-                                <Button
-                                    type="button"
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
-                                    aria-label={tVault("tokens.revoke")}
-                                    title={tVault("tokens.revoke")}
-                                    onClick={() => setRevokeTarget(tok)}
-                                >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
+                                <div className="flex items-center gap-1 shrink-0">
+                                    <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="ghost"
+                                        className="h-8 w-8 text-muted-foreground hover:text-foreground shrink-0"
+                                        aria-label={tVault("tokens.rotate")}
+                                        title={tVault("tokens.rotate")}
+                                        onClick={() => {
+                                            setRotateTarget(tok);
+                                            setRotateGraceHours("0");
+                                            setRotateExpiryMode(isExpired ? "90" : "keep");
+                                            setRotateCustomDays("90");
+                                        }}
+                                    >
+                                        <RefreshCw className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="ghost"
+                                        className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+                                        aria-label={tVault("tokens.revoke")}
+                                        title={tVault("tokens.revoke")}
+                                        onClick={() => setRevokeTarget(tok)}
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                </div>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>
@@ -346,6 +463,82 @@ const ApiTokensPanel: React.FC = () => {
                     ))}
                 </div>
             </div>
+
+            <AlertDialog open={Boolean(rotateTarget)} onOpenChange={(o) => !o && !rotating && setRotateTarget(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{tVault("tokens.rotateTitle")}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {tVault("tokens.rotateDesc", { name: rotateTarget?.name || "" })}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <div className="space-y-3 py-1 text-xs">
+                        {!(rotateTarget?.expiresAt !== null && rotateTarget?.expiresAt !== undefined && rotateTarget.expiresAt <= renderedAt) && (
+                            <div className="space-y-1.5">
+                                <Label htmlFor="rotate-grace-select" className="text-xs">
+                                    {tVault("tokens.rotateGraceLabel")}
+                                </Label>
+                                <select
+                                    id="rotate-grace-select"
+                                    value={rotateGraceHours}
+                                    onChange={(e) => setRotateGraceHours(e.target.value)}
+                                    className="h-9 w-full rounded-md border bg-background px-2.5 text-xs"
+                                >
+                                    <option value="0">{tVault("tokens.rotateGrace0")}</option>
+                                    <option value="24">{tVault("tokens.rotateGrace24")}</option>
+                                    <option value="168">{tVault("tokens.rotateGrace168")}</option>
+                                </select>
+                            </div>
+                        )}
+                        <div className="space-y-1.5">
+                            <Label htmlFor="rotate-expiry-select" className="text-xs">
+                                {tVault("tokens.rotateExpiryLabel")}
+                            </Label>
+                            <select
+                                id="rotate-expiry-select"
+                                value={rotateExpiryMode}
+                                onChange={(e) => setRotateExpiryMode(e.target.value)}
+                                className="h-9 w-full rounded-md border bg-background px-2.5 text-xs"
+                            >
+                                {!(rotateTarget?.expiresAt !== null && rotateTarget?.expiresAt !== undefined && rotateTarget.expiresAt <= renderedAt) && (
+                                    <option value="keep">{tVault("tokens.rotateExpiryKeep")}</option>
+                                )}
+                                <option value="7">{tVault("tokens.expiry7")}</option>
+                                <option value="30">{tVault("tokens.expiry30")}</option>
+                                <option value="90">{tVault("tokens.expiry90")}</option>
+                                <option value="365">{tVault("tokens.expiry365")}</option>
+                                <option value="custom">{tVault("tokens.expiryCustom")}</option>
+                                <option value="0">{tVault("tokens.expiryNever")}</option>
+                            </select>
+                            {rotateExpiryMode === "custom" && (
+                                <Input
+                                    type="number"
+                                    min={1}
+                                    max={3650}
+                                    value={rotateCustomDays}
+                                    onChange={(e) => setRotateCustomDays(e.target.value)}
+                                    placeholder={tVault("tokens.customDaysPlaceholder")}
+                                    className="h-9 text-xs"
+                                />
+                            )}
+                        </div>
+                    </div>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={rotating}>{tVault("common.cancel")}</AlertDialogCancel>
+                        <AlertDialogAction
+                            disabled={rotating}
+                            onClick={(e) => {
+                                e.preventDefault();
+                                void confirmRotate();
+                            }}
+                            className="bg-brand text-brand-foreground hover:bg-brand/90"
+                        >
+                            {rotating && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
+                            {tVault("tokens.rotateConfirm")}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             <AlertDialog open={Boolean(revokeTarget)} onOpenChange={(o) => !o && setRevokeTarget(null)}>
                 <AlertDialogContent>
