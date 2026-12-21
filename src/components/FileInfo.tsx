@@ -75,7 +75,7 @@ const FileInfo: React.FC<FileInfoProps> = ({ isOpen, onClose, note }) => {
             <DialogContent overlayClassName="z-[60]" className="z-[60] w-[calc(100%-2rem)] sm:max-w-sm rounded-dialog">
                 <DialogHeader className="flex flex-row items-center gap-2 space-y-0 text-start">
                     <Button variant="ghost" size="icon" onClick={onClose} className="touch-target shrink-0 mt-0 h-8 w-8">
-                        <ArrowLeft className="h-5 w-5 text-secondary rtl:-scale-x-100" />
+                        <ArrowLeft className="h-5 w-5 text-foreground/75 rtl:-scale-x-100" />
                         <span className="sr-only">{t("Back")}</span>
                     </Button>
                     <DialogTitle className="text-text-primary dark:text-text-primary">{t("Note Information")}</DialogTitle>

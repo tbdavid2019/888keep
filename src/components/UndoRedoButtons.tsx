@@ -37,7 +37,7 @@ const UndoRedoButtons: React.FC<UndoRedoButtonsProps> = ({ editor, isListMode, l
           type="button"
           variant="ghost"
           size="icon"
-          className="text-secondary"
+          className="text-foreground/75 disabled:opacity-35"
           disabled={!enabled}
           // Keep the focus where it is, so a phone's keyboard doesn't close.
           onMouseDown={(e) => e.preventDefault()}

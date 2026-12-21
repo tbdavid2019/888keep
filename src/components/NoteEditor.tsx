@@ -143,13 +143,14 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     const [isPinned, setIsPinned] = useState(false);
     const [isArchived, setIsArchived] = useState(false);
     const [isLabelsOpen, setIsLabelsOpen] = useState(false);
-    const [isGeneratingTags, setIsGeneratingTags] = useState(false);
+    const [generatingNoteKey, setGeneratingNoteKey] = useState<string | null>(null);
     const editorSessionRef = useRef(0);
+    const currentNoteKey = isOpen ? (initialNote?.id ?? "__new__") : null;
+    const isGeneratingTags = generatingNoteKey !== null && generatingNoteKey === currentNoteKey;
     const { locale, tVault } = useVaultLocale();
     const aiEnabled = Boolean(getRuntimeConfig().aiEnabled);
     useEffect(() => {
         editorSessionRef.current += 1;
-        setIsGeneratingTags(false);
     }, [isOpen, initialNote?.id]);
     const [showFormatting, setShowFormatting] = useState(false);
     const [images, setImages] = useState<string[]>([]);
@@ -835,7 +836,8 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
             return;
         }
         const reqSession = editorSessionRef.current;
-        setIsGeneratingTags(true);
+        const reqNoteKey = currentNoteKey;
+        setGeneratingNoteKey(reqNoteKey);
         try {
             const res = await generateNoteHashtags({
                 title: title.trim(),
@@ -861,7 +863,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
             }
         } finally {
             if (editorSessionRef.current === reqSession) {
-                setIsGeneratingTags(false);
+                setGeneratingNoteKey((prev) => (prev === reqNoteKey ? null : prev));
             }
         }
     };
@@ -1032,7 +1034,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                     <Button
                         variant="ghost"
                         size="icon"
-                        className={`text-secondary ${editor.isActive('bold') ? 'bg-brand-container text-brand-container-foreground' : ''}`}
+                        className={cn("text-foreground/75", editor.isActive('bold') && 'bg-brand-container text-brand-container-foreground')}
                         onClick={() => editor.chain().focus().toggleBold().run()}
                     >
                         <Bold className="h-4 w-4" />
@@ -1047,7 +1049,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                     <Button
                         variant="ghost"
                         size="icon"
-                        className={`text-secondary ${editor.isActive('italic') ? 'bg-brand-container text-brand-container-foreground' : ''}`}
+                        className={cn("text-foreground/75", editor.isActive('italic') && 'bg-brand-container text-brand-container-foreground')}
                         onClick={() => editor.chain().focus().toggleItalic().run()}
                     >
                         <Italic className="h-4 w-4" />
@@ -1062,7 +1064,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                     <Button
                         variant="ghost"
                         size="icon"
-                        className={`text-secondary ${editor.isActive('underline') ? 'bg-brand-container text-brand-container-foreground' : ''}`}
+                        className={cn("text-foreground/75", editor.isActive('underline') && 'bg-brand-container text-brand-container-foreground')}
                         onClick={() => editor.chain().focus().toggleUnderline().run()}
                     >
                         <Underline className="h-4 w-4" />
@@ -1136,7 +1138,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <Button variant="ghost" size="icon" onClick={handleCloseEditor}>
-                                    <ArrowLeft className="h-5 w-5 text-secondary rtl:-scale-x-100" />
+                                    <ArrowLeft className="h-5 w-5 text-foreground/75 rtl:-scale-x-100" />
                                     <span className="sr-only">{t("Back")}</span>
                                 </Button>
                             </TooltipTrigger>
@@ -1155,7 +1157,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                         size="icon"
                                         disabled={isDeleted}
                                         onClick={() => setIsPinned(!isPinned)}
-                                        className={isPinned ? "text-highlight" : "text-secondary"}
+                                        className={isPinned ? "text-highlight" : "text-foreground/75"}
                                     >
                                         <Pin className={`h-5 w-5 ${isPinned ? "fill-highlight" : ""}`} />
                                         <span className="sr-only">{isPinned ? t("Unpin") : t("Pin")}</span>
@@ -1172,7 +1174,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                         size="icon"
                                         disabled={isDeleted}
                                         onClick={() => setIsReminderSheetOpen(true)}
-                                        className={reminder ? "text-highlight" : "text-secondary"}
+                                        className={reminder ? "text-highlight" : "text-foreground/75"}
                                     >
                                         <Bell className={`h-5 w-5 ${reminder ? "fill-highlight" : ""}`} />
                                         <span className="sr-only">{reminder ? t("Edit reminder") : t("Set reminder")}</span>
@@ -1188,7 +1190,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                         size="icon"
                                         disabled={isDeleted}
                                         onClick={handleArchiveToggle}
-                                        className={isArchived ? "text-highlight" : "text-secondary"}
+                                        className={isArchived ? "text-highlight" : "text-foreground/75"}
                                     >
                                         <Archive className="h-5 w-5" />
                                         <span className="sr-only">{isArchived ? t("Unarchive") : t("Archive")}</span>
@@ -1397,7 +1399,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                         <div className="flex gap-1 sm:gap-2">
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon" disabled={isDeleted} onClick={() => { expectExternalActivity(); fileInputRef.current?.click(); }} className="text-secondary">
+                                    <Button variant="ghost" size="icon" disabled={isDeleted} onClick={() => { expectExternalActivity(); fileInputRef.current?.click(); }} className="text-foreground/75">
                                         <ImageIcon className="h-5 w-5" />
                                         <span className="sr-only">{t("Add Photo")}</span>
                                     </Button>
@@ -1418,7 +1420,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                             }
                                             setIsDrawingOpen(true);
                                         }}
-                                        className="text-secondary"
+                                        className="text-foreground/75"
                                     >
                                         <Brush className="h-5 w-5" />
                                         <span className="sr-only">{tVault("drawing.addDrawing")}</span>
@@ -1431,7 +1433,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <PopoverTrigger asChild>
-                                            <Button variant="ghost" size="icon" disabled={isDeleted} className="text-secondary">
+                                            <Button variant="ghost" size="icon" disabled={isDeleted} className="text-foreground/75">
                                                 <Palette className="h-5 w-5" />
                                                 <span className="sr-only">{t("Colour")}</span>
                                             </Button>
@@ -1453,7 +1455,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
 
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon" disabled={isDeleted} onClick={handleToggleMode} className="text-secondary">
+                                    <Button variant="ghost" size="icon" disabled={isDeleted} onClick={handleToggleMode} className="text-foreground/75">
                                         <ListChecks className="h-5 w-5" />
                                         <span className="sr-only">{isChecklistMode ? t("Hide Checkboxes") : t("Show Checkboxes")}</span>
                                     </Button>
@@ -1467,7 +1469,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                         variant="ghost"
                                         size="icon"
                                         disabled={isDeleted}
-                                        className="text-secondary"
+                                        className="text-foreground/75"
                                         onClick={() => setIsLabelsOpen(true)}
                                     >
                                         <Tag className="h-5 w-5" />
@@ -1487,7 +1489,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                                 variant="ghost"
                                                 size="icon"
                                                 disabled={isDeleted}
-                                                className={`text-secondary ${showFormatting ? "bg-brand-container text-brand-container-foreground" : ""}`}
+                                                className={cn("text-foreground/75", showFormatting && "bg-brand-container text-brand-container-foreground")}
                                                 onClick={() => setShowFormatting(!showFormatting)}
                                             >
                                                 <Type className="h-5 w-5" />
@@ -1506,7 +1508,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="text-secondary"
+                                        className="text-foreground/75"
                                         onClick={() => setIsFileInfoOpen(true)}
                                     >
                                         <Info className="h-5 w-5" />
@@ -1524,7 +1526,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <DropdownMenuTrigger asChild>
-                                            <Button variant="ghost" size="icon" disabled={isDeleted} className="text-secondary">
+                                            <Button variant="ghost" size="icon" disabled={isDeleted} className="text-foreground/75">
                                                 <Upload className="h-5 w-5" />
                                                 <span className="sr-only">{t("Copy, share or save")}</span>
                                             </Button>
@@ -1577,7 +1579,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
 
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon" onClick={handleDelete} className="text-secondary hover:text-destructive">
+                                    <Button variant="ghost" size="icon" onClick={handleDelete} className="text-foreground/75 hover:text-destructive">
                                         <Trash2 className="h-5 w-5" />
                                         <span className="sr-only">{t("Delete")}</span>
                                     </Button>

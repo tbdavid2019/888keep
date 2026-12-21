@@ -67,7 +67,7 @@ const NoteLabels: React.FC<NoteLabelsProps> = ({
                         aria-label={t("Back")}
                         className="shrink-0 h-10 w-10 flex items-center justify-center rounded-full transition-colors hover:bg-sidebar-foreground/25"
                     >
-                        <ArrowLeft className="h-5 w-5 text-secondary rtl:-scale-x-100" />
+                        <ArrowLeft className="h-5 w-5 text-foreground/75 rtl:-scale-x-100" />
                     </button>
                     <Input
                         autoFocus
@@ -106,7 +106,7 @@ const NoteLabels: React.FC<NoteLabelsProps> = ({
                                     }
                                 }}
                             >
-                                <Tag className="h-5 w-5 shrink-0 text-secondary" />
+                                <Tag className="h-5 w-5 shrink-0 text-foreground/75" />
                                 <span dir="auto" className="own-words flex-1 min-w-0 text-base truncate" title={tag}>{tag}</span>
                                 <div className={cn(
                                     "h-5 w-5 shrink-0 rounded-[3px] border-2 border-secondary flex items-center justify-center transition-colors",
@@ -130,7 +130,7 @@ const NoteLabels: React.FC<NoteLabelsProps> = ({
                         className="press-feedback shrink-0 flex items-center gap-4 px-4 py-3 cursor-pointer select-none border-t border-border transition-colors hover:bg-sidebar-foreground/20"
                         onClick={handleCreate}
                     >
-                        <Plus className="h-5 w-5 shrink-0 text-secondary" />
+                        <Plus className="h-5 w-5 shrink-0 text-foreground/75" />
                         <span className="text-base truncate">{t("Create \"{{name}}\"", { name: searchQuery.trim() })}</span>
                     </div>
                 )}
