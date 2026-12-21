@@ -86,6 +86,14 @@ vi.mock("@/lib/note-storage", async () => {
         saveNote: async (note: Note) => {
             env.device.notes = [...env.device.notes.filter((n) => n.id !== note.id), { ...note }];
         },
+        saveNotesBatch: async (notes: Note[]) => {
+            const incomingIds = new Set(notes.map((n) => n.id));
+            env.device.notes = [
+                ...env.device.notes.filter((n) => !incomingIds.has(n.id)),
+                ...notes.map((n) => ({ ...n })),
+            ];
+            return false;
+        },
         deleteNote: async (id: string) => {
             env.device.notes = env.device.notes.filter((n) => n.id !== id);
         },

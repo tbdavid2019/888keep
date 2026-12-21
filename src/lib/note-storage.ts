@@ -23,6 +23,7 @@ import { normalizeNoteColor } from './note-colors';
 import { clearTombstones } from './tombstones';
 import { isValidPositionKey } from './note-order';
 import { hasNativeStorage, isDesktopApp } from './platform';
+import { getSyncSessionEpoch } from './cloud-sync-state';
 import { desktopNoteStorage } from './desktop-note-storage';
 import { trackPendingWrite } from './pending-writes';
 
@@ -434,9 +435,14 @@ export const saveNote = async (note: Note, options?: { skipLimits?: boolean }): 
  * Persists a batch of notes atomically on web (single localStorage write) and
  * with best-effort rollback on native SQLCipher. Throws on persistence failure.
  */
-export const saveNotesBatch = async (notes: Note[], options?: { skipLimits?: boolean }): Promise<boolean> =>
+export const saveNotesBatch = async (
+  notes: Note[],
+  options?: { skipLimits?: boolean; expectedEpoch?: number },
+): Promise<boolean> =>
   trackPendingWrite((async () => {
-    if (notes.length === 0) return false;
+    const isStaleEpoch = () =>
+      options?.expectedEpoch !== undefined && options.expectedEpoch !== getSyncSessionEpoch();
+    if (notes.length === 0 || isStaleEpoch()) return false;
     let anyTrimmed = false;
     const prepared = notes.map((note) => {
       const { finalNote, wasTrimmed } = applyNoteLimits(note, options?.skipLimits);
@@ -445,6 +451,7 @@ export const saveNotesBatch = async (notes: Note[], options?: { skipLimits?: boo
     });
 
     if (!isNative) {
+      if (isStaleEpoch()) return false;
       const all = webLoadNotes();
       const indexById = new Map<string, number>();
       all.forEach((n, idx) => indexById.set(n.id, idx));
@@ -457,18 +464,26 @@ export const saveNotesBatch = async (notes: Note[], options?: { skipLimits?: boo
           all.push(finalNote);
         }
       }
+      if (isStaleEpoch()) return false;
       webSaveAllNotes(all);
       return anyTrimmed;
     }
 
     const prevById = new Map((await loadNotes()).map((n) => [n.id, n]));
+    if (isStaleEpoch()) return false;
     const writtenIds: string[] = [];
     try {
       for (const finalNote of prepared) {
+        if (isStaleEpoch()) {
+          throw new Error("Vault session changed during batch write");
+        }
         await NoteStorage.saveNote({
           note: { ...finalNote, type: finalNote.type || 'text' },
         });
         writtenIds.push(finalNote.id);
+        if (isStaleEpoch()) {
+          throw new Error("Vault session changed during batch write");
+        }
       }
     } catch (err) {
       for (const id of writtenIds.reverse()) {
@@ -483,14 +498,18 @@ export const saveNotesBatch = async (notes: Note[], options?: { skipLimits?: boo
           // Best-effort rollback on native failure
         }
       }
+      if (isStaleEpoch()) return false;
       throw err;
     }
     return anyTrimmed;
   })());
 
 /** Permanently removes the note on every platform. Moving to the Bin is a saveNote with isDeleted. */
-export const deleteNote = async (id: string): Promise<void> =>
+export const deleteNote = async (id: string, options?: { expectedEpoch?: number }): Promise<void> =>
   trackPendingWrite((async () => {
+    if (options?.expectedEpoch !== undefined && options.expectedEpoch !== getSyncSessionEpoch()) {
+      return;
+    }
     if (!isNative) {
       const all = webLoadNotes().filter((n) => n.id !== id);
       webSaveAllNotes(all);

@@ -36,6 +36,30 @@ export const getCloudSyncState = (provider: CloudSyncProvider): boolean => {
     return syncStateByProvider[provider];
 };
 
+let syncSessionEpoch = 0;
+let syncSessionAbortController = new AbortController();
+
+/** Monotonic generation counter incremented whenever the active user or vault space changes. */
+export const getSyncSessionEpoch = (): number => syncSessionEpoch;
+
+/** AbortSignal that aborts as soon as `epoch` is invalidated by a space/account switch. */
+export const getSyncSessionSignal = (epoch: number): AbortSignal => {
+    if (epoch !== syncSessionEpoch) {
+        const aborted = new AbortController();
+        aborted.abort(new DOMException("Vault session changed", "AbortError"));
+        return aborted.signal;
+    }
+    return syncSessionAbortController.signal;
+};
+
+/** Advance the sync generation and abort any in-flight cloud vault requests from earlier epochs. */
+export const invalidateSyncSessions = (): number => {
+    syncSessionEpoch += 1;
+    syncSessionAbortController.abort(new DOMException("Vault session changed", "AbortError"));
+    syncSessionAbortController = new AbortController();
+    return syncSessionEpoch;
+};
+
 export const isAnyCloudSyncing = (): boolean => {
     return Object.values(syncStateByProvider).some(Boolean);
 };

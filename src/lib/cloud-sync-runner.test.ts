@@ -25,6 +25,16 @@ vi.mock("@/lib/note-storage", () => ({
         if (keys.failOnce.delete(note.id)) throw new Error("save failed");
         db.set(note.id, { ...note });
     },
+    saveNotesBatch: async (notes: Note[]) => {
+        if (keys.failSaves) throw new Error("save failed");
+        for (const n of notes) {
+            if (keys.failOnce.delete(n.id)) throw new Error("save failed");
+        }
+        for (const n of notes) {
+            db.set(n.id, { ...n });
+        }
+        return false;
+    },
     deleteNote: async (id: string) => { db.delete(id); },
     exportMasterKey: async () => "local-key",
     importMasterKey: async () => {},
@@ -50,7 +60,11 @@ vi.mock("@/lib/pin", () => ({
     setCloudKeyPushPending: () => {},
     setSessionPin: () => {},
 }));
-vi.mock("@/lib/cloud-sync-state", () => ({ setCloudSyncState: () => {} }));
+const sessionEpochState = { value: 0 };
+vi.mock("@/lib/cloud-sync-state", () => ({
+    setCloudSyncState: () => {},
+    getSyncSessionEpoch: () => sessionEpochState.value,
+}));
 vi.mock("@/utils/toast", () => ({ showSuccess: () => {}, showError: () => {} }));
 vi.mock("@/lib/image-storage", () => ({
     deleteImage: async () => {},
@@ -77,6 +91,7 @@ beforeEach(() => {
     db.clear();
     localStorage.clear();
     Object.assign(keys, { verifyMatch: true, wipes: 0, failSaves: false, failOnce: new Set<string>() });
+    sessionEpochState.value = 0;
 });
 
 const note = (id: string, updatedAt = Date.now() - 60_000): Note => ({
@@ -314,5 +329,21 @@ describe("C1-22: deletes and label changes made during a sync are kept", () => {
         expect(readCustomTags()).toEqual(["new", "remote"]);
         const changes = Object.fromEntries(tombstones.readTagChanges().map((c) => [c.name, c.deleted]));
         expect(changes).toEqual({ old: true, new: false });
+    });
+
+    it("aborts cleanly without contaminating local DB if vault session epoch changes mid-sync", async () => {
+        const personalNote = note("personal-1");
+        db.set("personal-1", personalNote);
+        const result = await runCloudSync(adapter(emptyRemote([personalNote, note("personal-2")]), {
+            duringSync: async () => {
+                // Simulate a forced space switch that bumps epoch and clears local cache
+                sessionEpochState.value += 1;
+                db.clear();
+                localStorage.clear();
+            },
+        }));
+        expect(result.status).toBe("error");
+        expect(db.size).toBe(0);
+        expect(localStorage.getItem("test-last-synced")).toBeNull();
     });
 });

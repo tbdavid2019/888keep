@@ -33,6 +33,8 @@ export interface SyncNotesOptions {
     masterKeyV2?: string | null;
     forceResolution?: "local" | "cloud";
     lastSyncStartedAt: number | null;
+    /** Generation epoch captured when `runCloudSync` started; prevents stale adapters capturing a newer epoch. */
+    sessionEpoch?: number;
 }
 
 export const emptySyncData = (): SyncData => ({ notes: [], customTags: [], tombstones: [], tagChanges: [] });

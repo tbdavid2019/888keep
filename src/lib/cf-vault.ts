@@ -9,6 +9,8 @@ import { clearSanitizeHtmlCache } from "@/lib/note-html-sanitizer";
 import { normalizeCloudMasterKeyPayload } from "@/lib/cloud-master-key";
 import { V2_KEY_FILE_NAME, clearV2State } from "@/lib/cloud-key-v2";
 import { clearKeepLocalPending, clearUnrestoredNotes } from "@/lib/cloud-sync-runner";
+import { getSyncSessionEpoch, getSyncSessionSignal, invalidateSyncSessions } from "@/lib/cloud-sync-state";
+import { awaitPendingWrites } from "@/lib/pending-writes";
 import { setCloudKeyCache, setCloudKeyPushPending } from "@/lib/pin";
 import { clearTombstones } from "@/lib/tombstones";
 import { isCloudCopyCurrent, parseSyncData, serializeSyncData, type CloudNotes } from "@/lib/sync-data";
@@ -19,7 +21,7 @@ export type VaultSpace = "personal" | "family";
 const NOTES_FILE_NAME = "notes.json";
 const ENCRYPTED_KEY_FILE_NAME = "encrypted_master_key.json";
 const MAX_SYNC_ATTEMPTS = 5;
-const REQUEST_TIMEOUT_MS = 30000;
+const REQUEST_TIMEOUT_MS = 90000;
 
 const backoffDelay = (attempt: number) =>
     new Promise((resolve) => setTimeout(resolve, Math.min(150 * 2 ** (attempt - 1), 1500) + Math.random() * 120));
@@ -97,6 +99,8 @@ const etagFileCache = new Map<string, { etag: string; text: string }>();
  * across spaces or shared devices.
  */
 export const clearLocalVaultCache = async (): Promise<void> => {
+    invalidateSyncSessions();
+    await awaitPendingWrites();
     etagFileCache.clear();
     await clearAllData();
     await deleteAllImages();
@@ -114,10 +118,62 @@ export const clearLocalVaultCache = async (): Promise<void> => {
     setCloudKeyPushPending(false);
 };
 
+const assertSameSession = (space: VaultSpace, expectedUserId: string, expectedEpoch?: number): void => {
+    const currentStored = getStoredActiveUserId();
+    if (currentStored !== expectedUserId) {
+        throw new CfVaultHttpError(409, "Active account changed during sync");
+    }
+    if (getStoredActiveSpace() !== space) {
+        throw new CfVaultHttpError(409, "Active vault space changed during sync");
+    }
+    if (expectedEpoch !== undefined && getSyncSessionEpoch() !== expectedEpoch) {
+        throw new CfVaultHttpError(409, "Active vault session changed during sync");
+    }
+};
+
+const buildRequestSignal = (timeoutMs: number, sessionSignal?: AbortSignal): AbortSignal => {
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    if (!sessionSignal) return timeoutSignal;
+    if (typeof AbortSignal.any === "function") {
+        return AbortSignal.any([timeoutSignal, sessionSignal]);
+    }
+    const controller = new AbortController();
+    const forwardAbort = (source: AbortSignal) => {
+        if (!controller.signal.aborted) controller.abort(source.reason);
+    };
+    if (timeoutSignal.aborted) forwardAbort(timeoutSignal);
+    else if (sessionSignal.aborted) forwardAbort(sessionSignal);
+    else {
+        timeoutSignal.addEventListener("abort", () => forwardAbort(timeoutSignal), { once: true });
+        sessionSignal.addEventListener("abort", () => forwardAbort(sessionSignal), { once: true });
+    }
+    return controller.signal;
+};
+
+const readHttpError = async (res: Response): Promise<CfVaultHttpError> => {
+    let detail = "";
+    try {
+        const raw = (await res.text()).trim();
+        if (raw) {
+            const parsed = JSON.parse(raw) as { error?: unknown; message?: unknown };
+            if (typeof parsed.error === "string") detail = parsed.error.slice(0, 200);
+            else if (typeof parsed.message === "string") detail = parsed.message.slice(0, 200);
+        }
+    } catch {
+        // Ignore non-JSON/HTML proxy bodies or body read failures
+    }
+    const suffix = detail ? `: ${detail}` : "";
+    return new CfVaultHttpError(res.status, `Cloud vault request failed (${res.status})${suffix}`);
+};
+
 const fileEndpoint = (space: VaultSpace, fileName: string) =>
     `/api/vault/${encodeURIComponent(space)}/files/${encodeURIComponent(fileName)}`;
 
-const getFile = async (space: VaultSpace, fileName: string): Promise<{ text: string; etag: string | null } | null> => {
+const getFile = async (
+    space: VaultSpace,
+    fileName: string,
+    sessionSignal?: AbortSignal,
+): Promise<{ text: string; etag: string | null } | null> => {
     const cacheKey = `${space}:${fileName}`;
     const cached = etagFileCache.get(cacheKey);
     const headers: Record<string, string> = { "X-Vault-Space": space };
@@ -129,7 +185,7 @@ const getFile = async (space: VaultSpace, fileName: string): Promise<{ text: str
         credentials: "same-origin",
         cache: "no-store",
         headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: buildRequestSignal(REQUEST_TIMEOUT_MS, sessionSignal),
     });
     if (res.status === 304 && cached) {
         return { text: cached.text, etag: cached.etag };
@@ -138,8 +194,11 @@ const getFile = async (space: VaultSpace, fileName: string): Promise<{ text: str
         etagFileCache.delete(cacheKey);
         return null;
     }
-    if (!res.ok) throw new CfVaultHttpError(res.status);
+    if (!res.ok) throw await readHttpError(res);
     const text = await res.text();
+    if (sessionSignal?.aborted) {
+        throw new CfVaultHttpError(409, "Active vault session changed during sync");
+    }
     const etag = res.headers.get("etag");
     if (etag) {
         etagFileCache.set(cacheKey, { etag, text });
@@ -155,15 +214,11 @@ const putFile = async (
     body: string,
     expectedUserId: string,
     extraHeaders?: Record<string, string>,
+    expectedEpoch?: number,
+    sessionSignal?: AbortSignal,
 ): Promise<void> => {
     // Verify the browser's active user and space haven't changed since this sync started
-    const currentStored = getStoredActiveUserId();
-    if (currentStored !== expectedUserId) {
-        throw new CfVaultHttpError(409, "Active account changed during sync");
-    }
-    if (getStoredActiveSpace() !== space) {
-        throw new CfVaultHttpError(409, "Active vault space changed during sync");
-    }
+    assertSameSession(space, expectedUserId, expectedEpoch);
     const headers: Record<string, string> = {
         "Content-Type": "application/json; charset=utf-8",
         "X-Vault-User-Id": expectedUserId,
@@ -176,13 +231,13 @@ const putFile = async (
         credentials: "same-origin",
         headers,
         body,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: buildRequestSignal(REQUEST_TIMEOUT_MS, sessionSignal),
     });
     if (res.status === 412) {
         etagFileCache.delete(`${space}:${fileName}`);
         throw new CfVaultPreconditionError();
     }
-    if (!res.ok) throw new CfVaultHttpError(res.status);
+    if (!res.ok) throw await readHttpError(res);
     const newEtag = res.headers.get("etag");
     const cacheKey = `${space}:${fileName}`;
     if (newEtag) {
@@ -197,14 +252,10 @@ const deleteFile = async (
     fileName: string,
     expectedUserId: string,
     existingEtag?: string | null,
+    expectedEpoch?: number,
+    sessionSignal?: AbortSignal,
 ): Promise<void> => {
-    const currentStored = getStoredActiveUserId();
-    if (currentStored !== expectedUserId) {
-        throw new CfVaultHttpError(409, "Active account changed during sync");
-    }
-    if (getStoredActiveSpace() !== space) {
-        throw new CfVaultHttpError(409, "Active vault space changed during sync");
-    }
+    assertSameSession(space, expectedUserId, expectedEpoch);
     const headers: Record<string, string> = {
         "X-Vault-User-Id": expectedUserId,
         "X-Vault-Space": space,
@@ -214,7 +265,7 @@ const deleteFile = async (
         method: "DELETE",
         credentials: "same-origin",
         headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: buildRequestSignal(REQUEST_TIMEOUT_MS, sessionSignal),
     });
     if (res.status === 404) {
         etagFileCache.delete(`${space}:${fileName}`);
@@ -224,12 +275,12 @@ const deleteFile = async (
         etagFileCache.delete(`${space}:${fileName}`);
         throw new CfVaultPreconditionError();
     }
-    if (!res.ok) throw new CfVaultHttpError(res.status);
+    if (!res.ok) throw await readHttpError(res);
     etagFileCache.delete(`${space}:${fileName}`);
 };
 
-const downloadNotes = async (space: VaultSpace): Promise<RemoteNotes> => {
-    const file = await getFile(space, NOTES_FILE_NAME);
+const downloadNotes = async (space: VaultSpace, sessionSignal?: AbortSignal): Promise<RemoteNotes> => {
+    const file = await getFile(space, NOTES_FILE_NAME, sessionSignal);
     if (!file) {
         return { data: emptySyncData(), readable: false, exists: false, etag: null };
     }
@@ -266,6 +317,8 @@ const uploadNotes = async (
     data: SyncData,
     expectedUserId: string,
     basedOn?: RemoteNotes,
+    expectedEpoch?: number,
+    sessionSignal?: AbortSignal,
 ): Promise<void> => {
     let fileContent = await serializeSyncData(data);
     const encrypted = await encryptData(fileContent);
@@ -277,7 +330,7 @@ const uploadNotes = async (
     if (basedOn?.exists && basedOn.etag) headers["If-Match"] = basedOn.etag;
     else if (basedOn && !basedOn.exists) headers["If-None-Match"] = "*";
 
-    await putFile(space, NOTES_FILE_NAME, fileContent, expectedUserId, headers);
+    await putFile(space, NOTES_FILE_NAME, fileContent, expectedUserId, headers, expectedEpoch, sessionSignal);
 };
 
 const uploadMasterKey = async (
@@ -285,11 +338,13 @@ const uploadMasterKey = async (
     payload: string,
     expectedUserId: string,
     existingEtag: string | null,
+    expectedEpoch?: number,
+    sessionSignal?: AbortSignal,
 ): Promise<void> => {
     const headers: Record<string, string> = existingEtag
         ? { "If-Match": existingEtag }
         : { "If-None-Match": "*" };
-    await putFile(space, ENCRYPTED_KEY_FILE_NAME, JSON.stringify(payload), expectedUserId, headers);
+    await putFile(space, ENCRYPTED_KEY_FILE_NAME, JSON.stringify(payload), expectedUserId, headers, expectedEpoch, sessionSignal);
 };
 
 const writeMasterKeyV2 = async (
@@ -297,16 +352,18 @@ const writeMasterKeyV2 = async (
     payload: string | null,
     expectedUserId: string,
     existingEtag: string | null,
+    expectedEpoch?: number,
+    sessionSignal?: AbortSignal,
 ): Promise<void> => {
     if (payload === null) {
         // Never issue an unconditional DELETE; only delete when we hold the observed ETag.
         if (!existingEtag) return;
-        await deleteFile(space, V2_KEY_FILE_NAME, expectedUserId, existingEtag);
+        await deleteFile(space, V2_KEY_FILE_NAME, expectedUserId, existingEtag, expectedEpoch, sessionSignal);
     } else {
         const headers: Record<string, string> = existingEtag
             ? { "If-Match": existingEtag }
             : { "If-None-Match": "*" };
-        await putFile(space, V2_KEY_FILE_NAME, payload, expectedUserId, headers);
+        await putFile(space, V2_KEY_FILE_NAME, payload, expectedUserId, headers, expectedEpoch, sessionSignal);
     }
 };
 
@@ -326,31 +383,38 @@ export const checkCfVaultMasterKeyV2 = async (space: VaultSpace): Promise<string
 export const syncNotesWithCfVault = async (
     space: VaultSpace,
     local: SyncData,
-    { masterKeyPayload, masterKeyV2, forceResolution, lastSyncStartedAt }: SyncNotesOptions,
+    { masterKeyPayload, masterKeyV2, forceResolution, lastSyncStartedAt, sessionEpoch }: SyncNotesOptions,
     expectedUserId: string,
 ): Promise<SyncMergeResult> => {
+    const expectedEpoch = sessionEpoch ?? getSyncSessionEpoch();
+    const sessionSignal = getSyncSessionSignal(expectedEpoch);
+    assertSameSession(space, expectedUserId, expectedEpoch);
+
     if (forceResolution === "local") {
         if (local.notes.length === 0) {
             throw new Error("Refusing to overwrite cloud with an empty local set");
         }
         for (let attempt = 1; ; attempt++) {
             const [remote, existingKey, existingV2] = await Promise.all([
-                downloadNotes(space),
-                masterKeyPayload ? getFile(space, ENCRYPTED_KEY_FILE_NAME) : Promise.resolve(null),
-                masterKeyV2 !== undefined ? getFile(space, V2_KEY_FILE_NAME) : Promise.resolve(null),
+                downloadNotes(space, sessionSignal),
+                masterKeyPayload ? getFile(space, ENCRYPTED_KEY_FILE_NAME, sessionSignal) : Promise.resolve(null),
+                masterKeyV2 !== undefined ? getFile(space, V2_KEY_FILE_NAME, sessionSignal) : Promise.resolve(null),
             ]);
             try {
-                await uploadNotes(space, local, expectedUserId, remote);
+                await uploadNotes(space, local, expectedUserId, remote, expectedEpoch, sessionSignal);
                 if (masterKeyPayload) {
-                    await uploadMasterKey(space, masterKeyPayload, expectedUserId, existingKey?.etag ?? null);
+                    await uploadMasterKey(space, masterKeyPayload, expectedUserId, existingKey?.etag ?? null, expectedEpoch, sessionSignal);
                 }
                 if (masterKeyV2 !== undefined) {
-                    await writeMasterKeyV2(space, masterKeyV2, expectedUserId, existingV2?.etag ?? null);
+                    await writeMasterKeyV2(space, masterKeyV2, expectedUserId, existingV2?.etag ?? null, expectedEpoch, sessionSignal);
                 }
+                assertSameSession(space, expectedUserId, expectedEpoch);
                 return takeSide(local);
             } catch (e) {
                 if (e instanceof CfVaultPreconditionError && attempt < MAX_SYNC_ATTEMPTS) {
+                    assertSameSession(space, expectedUserId, expectedEpoch);
                     await backoffDelay(attempt);
+                    assertSameSession(space, expectedUserId, expectedEpoch);
                     continue;
                 }
                 throw e;
@@ -359,14 +423,16 @@ export const syncNotesWithCfVault = async (
     }
 
     if (forceResolution === "cloud") {
-        return takeSide((await downloadNotes(space)).data);
+        const downloaded = await downloadNotes(space, sessionSignal);
+        assertSameSession(space, expectedUserId, expectedEpoch);
+        return takeSide(downloaded.data);
     }
 
     for (let attempt = 1; ; attempt++) {
         const [remote, existingKey, existingV2] = await Promise.all([
-            downloadNotes(space),
-            masterKeyPayload ? getFile(space, ENCRYPTED_KEY_FILE_NAME) : Promise.resolve(null),
-            masterKeyV2 !== undefined ? getFile(space, V2_KEY_FILE_NAME) : Promise.resolve(null),
+            downloadNotes(space, sessionSignal),
+            masterKeyPayload ? getFile(space, ENCRYPTED_KEY_FILE_NAME, sessionSignal) : Promise.resolve(null),
+            masterKeyV2 !== undefined ? getFile(space, V2_KEY_FILE_NAME, sessionSignal) : Promise.resolve(null),
         ]);
         const merged = mergeSyncData({
             local,
@@ -377,20 +443,24 @@ export const syncNotesWithCfVault = async (
         });
 
         try {
+            assertSameSession(space, expectedUserId, expectedEpoch);
             if (!isCloudCopyCurrent(merged, remote)) {
-                await uploadNotes(space, merged, expectedUserId, remote);
+                await uploadNotes(space, merged, expectedUserId, remote, expectedEpoch, sessionSignal);
             }
             // Write master-key files only AFTER notes upload succeeds, using conditional ETag guards
             if (masterKeyPayload) {
-                await uploadMasterKey(space, masterKeyPayload, expectedUserId, existingKey?.etag ?? null);
+                await uploadMasterKey(space, masterKeyPayload, expectedUserId, existingKey?.etag ?? null, expectedEpoch, sessionSignal);
             }
             if (masterKeyV2 !== undefined) {
-                await writeMasterKeyV2(space, masterKeyV2, expectedUserId, existingV2?.etag ?? null);
+                await writeMasterKeyV2(space, masterKeyV2, expectedUserId, existingV2?.etag ?? null, expectedEpoch, sessionSignal);
             }
+            assertSameSession(space, expectedUserId, expectedEpoch);
             return { ...merged, remoteFormatVersion: remote.data.formatVersion };
         } catch (e) {
             if (e instanceof CfVaultPreconditionError && attempt < MAX_SYNC_ATTEMPTS) {
+                assertSameSession(space, expectedUserId, expectedEpoch);
                 await backoffDelay(attempt);
+                assertSameSession(space, expectedUserId, expectedEpoch);
                 continue;
             }
             throw e;

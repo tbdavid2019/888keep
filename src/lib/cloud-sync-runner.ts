@@ -4,7 +4,7 @@ import { t } from "@/i18n";
 import { readCustomTags } from "@/lib/custom-tags";
 import {
     loadNotes,
-    saveNote,
+    saveNotesBatch,
     deleteNote,
     exportMasterKey,
     importMasterKey,
@@ -28,7 +28,19 @@ import {
     setCloudKeyPushPending,
     setSessionPin,
 } from "@/lib/pin";
-import { setCloudSyncState, CloudSyncProvider } from "@/lib/cloud-sync-state";
+import { getSyncSessionEpoch, setCloudSyncState, CloudSyncProvider } from "@/lib/cloud-sync-state";
+
+const activeRunsByProvider = new Map<CloudSyncProvider, number>();
+const beginProviderRun = (provider: CloudSyncProvider): void => {
+    activeRunsByProvider.set(provider, (activeRunsByProvider.get(provider) ?? 0) + 1);
+    setCloudSyncState(provider, true);
+};
+const endProviderRun = (provider: CloudSyncProvider): void => {
+    const next = Math.max(0, (activeRunsByProvider.get(provider) ?? 1) - 1);
+    if (next === 0) activeRunsByProvider.delete(provider);
+    else activeRunsByProvider.set(provider, next);
+    setCloudSyncState(provider, next > 0);
+};
 import {
     buildKeyFiles,
     buildV2File,
@@ -168,14 +180,18 @@ export const clearUnrestoredNotes = (): void => {
  * Puts `notes` back into the local database after a wipe, skipping any the user
  * has since saved a newer copy of. Returns false if the database won't take them.
  */
-const restoreLocalNotes = async (notes: Note[], logTag: string): Promise<boolean> => {
+const restoreLocalNotes = async (notes: Note[], logTag: string, expectedEpoch?: number): Promise<boolean> => {
     try {
         const current = new Map((await loadNotes()).map((n) => [n.id, n]));
-        for (const note of notes) {
+        if (expectedEpoch !== undefined && expectedEpoch !== getSyncSessionEpoch()) return false;
+        const toRestore = notes.filter((note) => {
             const existing = current.get(note.id);
-            if (existing && existing.updatedAt >= note.updatedAt) continue;
-            await saveNote(note, { skipLimits: true });
+            return !(existing && existing.updatedAt >= note.updatedAt);
+        });
+        if (toRestore.length > 0) {
+            await saveNotesBatch(toRestore, { skipLimits: true, expectedEpoch });
         }
+        if (expectedEpoch !== undefined && expectedEpoch !== getSyncSessionEpoch()) return false;
         console.log(`${logTag} Restored ${notes.length} local notes after a failed sync`);
         window.dispatchEvent(new Event("notes-updated"));
         return true;
@@ -325,7 +341,13 @@ export const runCloudSync = async (
     { forceResolution, cloudPayload, providedPin, silent = false }: CloudSyncRequest = {}
 ): Promise<SyncResult> => {
     const logTag = `[${adapter.label} Sync]`;
-    setCloudSyncState(adapter.provider, true);
+    const sessionEpoch = getSyncSessionEpoch();
+    const isSessionStale = (): boolean => getSyncSessionEpoch() !== sessionEpoch;
+    const staleAbortResult = (): SyncResult => {
+        console.log(`${logTag} Aborted sync: vault session changed while sync was in-flight`);
+        return { status: "error", message: "Vault session changed during sync" };
+    };
+    beginProviderRun(adapter.provider);
     // Set while a "merge" or "Use cloud" may have wiped the local DB: the local notes to put back if the sync fails.
     let restoreOnFailure: Note[] | null = null;
     try {
@@ -333,10 +355,12 @@ export const runCloudSync = async (
         // token refresh or the network, which may be what failed last time (C1-29).
         if (unrestoredNotes) {
             const pending = unrestoredNotes;
-            if (await restoreLocalNotes(pending, logTag)) unrestoredNotes = null;
+            if (await restoreLocalNotes(pending, logTag, sessionEpoch)) unrestoredNotes = null;
         }
+        if (isSessionStale()) return staleAbortResult();
 
         await adapter.prepare?.(silent);
+        if (isSessionStale()) return staleAbortResult();
 
         const keyRevision = getCloudKeyPushRevision();
         const v2Revision = getV2Revision();
@@ -541,9 +565,13 @@ export const runCloudSync = async (
                 tombstones: localTombstones,
                 tagChanges: pruneTagChanges(readTagChanges(), syncStartedAt),
             },
-            { masterKeyPayload, masterKeyV2: v2Plan.upload, forceResolution: resolution, lastSyncStartedAt }
+            { masterKeyPayload, masterKeyV2: v2Plan.upload, forceResolution: resolution, lastSyncStartedAt, sessionEpoch }
         );
         // Both uploads have landed; nothing to finish next time.
+        if (isSessionStale()) {
+            restoreOnFailure = null;
+            return staleAbortResult();
+        }
         if (resolution === "local") clearKeepLocalPending(adapter.provider);
 
         // Re-read local DB state now that sync is complete. Local notes may have changed
@@ -551,6 +579,10 @@ export const runCloudSync = async (
         // Only write back a merged note if it is still newer than (or equal to) the
         // current local copy — this prevents a stale sync from resurrecting deleted notes.
         const currentLocalNotes = await loadNotes();
+        if (isSessionStale()) {
+            restoreOnFailure = null;
+            return staleAbortResult();
+        }
         const currentLocalMap = new Map(currentLocalNotes.map((n) => [n.id, n]));
 
         // Deletes and label changes recorded on this device while the sync ran (C1-22).
@@ -566,41 +598,50 @@ export const runCloudSync = async (
         let savedCount = 0;
         let skippedCount = 0;
         let unchangedCount = 0;
-        await Promise.all(
-            mergedNotes.map(async (mergedNote) => {
-                const current = currentLocalMap.get(mergedNote.id);
-                // A drag on this device while the sync ran changed only the position
-                // (custom order), which merges on its own timestamp: keep the later one.
-                const note = current ? withLatestPosition(mergedNote, current) : mergedNote;
-                // Permanently deleted here while this sync ran (C1-22): don't bring it back.
-                // Its tombstone is kept below and removes it from the cloud next sync.
-                if (!current && tombstonedDuringSync.has(note.id)) {
-                    console.log(`${logTag} Write-back skipped for note ${note.id}: deleted during sync`);
-                    skippedCount++;
-                    return;
+        const notesToWrite: Note[] = [];
+        for (const mergedNote of mergedNotes) {
+            const current = currentLocalMap.get(mergedNote.id);
+            // A drag on this device while the sync ran changed only the position
+            // (custom order), which merges on its own timestamp: keep the later one.
+            const note = current ? withLatestPosition(mergedNote, current) : mergedNote;
+            // Permanently deleted here while this sync ran (C1-22): don't bring it back.
+            // Its tombstone is kept below and removes it from the cloud next sync.
+            if (!current && tombstonedDuringSync.has(note.id)) {
+                console.log(`${logTag} Write-back skipped for note ${note.id}: deleted during sync`);
+                skippedCount++;
+                continue;
+            }
+            if (current && current.updatedAt > note.updatedAt) {
+                // Keep the local edit, but take a later move from the cloud.
+                const moved = withLatestPosition(current, note);
+                if (moved !== current) {
+                    notesToWrite.push(moved);
+                    continue;
                 }
-                if (current && current.updatedAt > note.updatedAt) {
-                    // Keep the local edit, but take a later move from the cloud.
-                    const moved = withLatestPosition(current, note);
-                    if (moved !== current) {
-                        await saveNote(moved, { skipLimits: true });
-                        savedCount++;
-                        return;
-                    }
-                    console.log(`${logTag} Write-back skipped for note ${note.id}: local is newer (${new Date(current.updatedAt).toISOString()} > ${new Date(note.updatedAt).toISOString()})`);
-                    skippedCount++;
-                    return;
-                }
-                // Most syncs change nothing; rewriting every note cost a DB write and a
-                // native bridge call each.
-                if (current && isSameNote(current, note)) {
-                    unchangedCount++;
-                    return;
-                }
-                await saveNote(note, { skipLimits: true });
-                savedCount++;
-            })
-        );
+                console.log(`${logTag} Write-back skipped for note ${note.id}: local is newer (${new Date(current.updatedAt).toISOString()} > ${new Date(note.updatedAt).toISOString()})`);
+                skippedCount++;
+                continue;
+            }
+            // Most syncs change nothing; rewriting every note cost a DB write and a
+            // native bridge call each.
+            if (current && isSameNote(current, note)) {
+                unchangedCount++;
+                continue;
+            }
+            notesToWrite.push(note);
+        }
+        if (notesToWrite.length > 0) {
+            if (isSessionStale()) {
+                restoreOnFailure = null;
+                return staleAbortResult();
+            }
+            await saveNotesBatch(notesToWrite, { skipLimits: true, expectedEpoch: sessionEpoch });
+            if (isSessionStale()) {
+                restoreOnFailure = null;
+                return staleAbortResult();
+            }
+            savedCount = notesToWrite.length;
+        }
         console.log(`${logTag} Write-back complete: ${savedCount} saved, ${unchangedCount} unchanged, ${skippedCount} skipped (local was newer)`);
         // Only now does the local DB hold the merged notes. Until the write-back
         // finished, a merge that wiped it had local-only notes in memory alone (C1-29).
@@ -612,6 +653,7 @@ export const runCloudSync = async (
         const deletedAtById = new Map(mergedTombstones.map((t) => [t.id, t.deletedAt]));
         let removedCount = 0;
         for (const id of removeIds) {
+            if (isSessionStale()) return staleAbortResult();
             const current = currentLocalMap.get(id);
             if (!current) continue;
             if (current.updatedAt > (deletedAtById.get(id) ?? Infinity)) {
@@ -621,10 +663,12 @@ export const runCloudSync = async (
             if (current.images && current.images.length > 0) {
                 await Promise.all(current.images.map(deleteImage));
             }
-            await deleteNote(id);
+            await deleteNote(id, { expectedEpoch: sessionEpoch });
+            if (isSessionStale()) return staleAbortResult();
             removedCount++;
         }
         if (removedCount > 0) console.log(`${logTag} Removed ${removedCount} notes deleted on another device`);
+        if (isSessionStale()) return staleAbortResult();
         writeTombstones(mergeTombstones(mergedTombstones, tombstonesDuringSync));
         const finalTagChanges = mergeTagChanges(mergedTagChanges, tagChangesDuringSync);
         writeTagChanges(finalTagChanges);
@@ -643,6 +687,7 @@ export const runCloudSync = async (
             noteCloudWriter(adapter.provider, remoteFormatVersion);
         }
 
+        if (isSessionStale()) return staleAbortResult();
         // ISO, so it can be shown in whatever language the app is in later (SyncDialog).
         const now = new Date().toISOString();
         localStorage.setItem(adapter.lastSyncedKey, now);
@@ -654,6 +699,9 @@ export const runCloudSync = async (
         }
         return { status: "success" };
     } catch (error) {
+        if (isSessionStale()) {
+            return staleAbortResult();
+        }
         if (restoreOnFailure && restoreOnFailure.length > 0) {
             // A "merge" or "Use cloud" wiped the local DB and the sync then failed: put the local
             // notes back, under whichever key the DB now has.
@@ -699,7 +747,7 @@ export const runCloudSync = async (
         if (!silent) showError(adapter.describeError?.(error) ?? adapter.failureMessage);
         return { status: "error", message };
     } finally {
-        setCloudSyncState(adapter.provider, false);
+        endProviderRun(adapter.provider);
     }
 };
 

@@ -146,10 +146,14 @@ export const handleVaultApi = async (request, env, url) => {
             return jsonResponse({ error: "Upload exceeds maximum allowed size (25 MB)." }, 413);
         }
 
-        // Validate payload shape before persisting to R2
+        if (body.byteLength === 0) {
+            return jsonResponse({ error: "Vault file content cannot be empty." }, 400);
+        }
+
+        // Validate JSON syntax and expected vault payload shape before persisting to R2
         try {
-            const text = sharedDecoder.decode(body).trim();
-            if (!text) {
+            const text = sharedDecoder.decode(body);
+            if (!text.trim()) {
                 return jsonResponse({ error: "Vault file content cannot be empty." }, 400);
             }
             const parsed = JSON.parse(text);

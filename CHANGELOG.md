@@ -6,6 +6,12 @@
 
 ## 2026-12-21
 
+### 修復（Fixed）
+- **修復大型筆記庫切換「個人 ↔ 家庭共享」空間同步逾時與卡關問題**：
+  - 改進 [src/lib/cloud-sync-runner.ts](file:///Users/david/Documents/git/tbdavid2019/888keep/src/lib/cloud-sync-runner.ts) 雲端合併回寫邏輯：以單次 `saveNotesBatch()` 批次寫入取代對每篇筆記逐一呼叫 `saveNote()`，消除 500+ 篇筆記回寫時的 O(N²) `localStorage` 重複序列化瓶頸，並以同步工作階段世代檢查（`getSyncSessionEpoch`）與引用計數狀態追蹤防止強制切換空間時舊同步覆寫新空間快取。
+  - 調高 [src/lib/cf-vault.ts](file:///Users/david/Documents/git/tbdavid2019/888keep/src/lib/cf-vault.ts) 單次請求逾時至 90 秒，於 `GET` / `PUT` / `DELETE` 安全解析伺服器 JSON 錯誤訊息，並搭配 [src/lib/cloud-sync-state.ts](file:///Users/david/Documents/git/tbdavid2019/888keep/src/lib/cloud-sync-state.ts) 的 `invalidateSyncSessions()` / `AbortSignal` 於切換空間時立即中止逾期請求，同時於 `worker/vault.js` 省去多餘整檔字串 `.trim()` 拷貝且維持完整 JSON 結構驗證。
+  - 強化 [src/context/vault-auth-provider.tsx](file:///Users/david/Documents/git/tbdavid2019/888keep/src/context/vault-auth-provider.tsx) 的 `switchSpace` 錯誤提示：顯示具體失敗原因，並在同步忙線／衝突／中止提示上提供一鍵「略過同步直接切換（`space.forceSwitchBtn`）」動作按鈕。
+
 ### 新增（Added）
 - **檢視筆記自動偵測 URL 開關（預設開啟）**：
   - 新增共用純文字 URL 偵測器 `src/lib/url-detect.ts` 與偏好設定儲存 `src/lib/url-detection-setting.ts`（`localStorage` 預設開啟，可隨時切換）。
