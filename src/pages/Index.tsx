@@ -95,6 +95,7 @@ const downloadNotesZip = async (notesToExport: Note[]): Promise<boolean> => {
 const BIN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const VISIBLE_BATCH_SIZE = 60;
 const AUTO_SYNC_BATCH_MS = 2 * 1000; // Sync edits to cloud within 2 seconds (Google Keep-like responsiveness)
+const AUTO_SYNC_ERROR_RETRY_MS = 15 * 1000; // Back off failed sync retries to avoid tight error loops
 const RESUME_PULL_COOLDOWN_MS = 15 * 1000; // Throttle background pull when returning to tab
 
 // Cached lowercased search strings per immutable Note object, GC'd automatically.
@@ -448,7 +449,7 @@ const Index = () => {
     return attempted && lastSyncSucceededRef.current;
   }, [activeService]);
 
-  const triggerEditAutoSync = useCallback(() => {
+  const triggerEditAutoSync = useCallback((delayMs = AUTO_SYNC_BATCH_MS) => {
     dirtyGenRef.current += 1;
     hasPendingCloudSyncRef.current = true;
     if (!activeService) return;
@@ -459,7 +460,7 @@ const Index = () => {
       // Null once fired, so a non-null ref always means "an edit is waiting to sync".
       autoSyncTimerRef.current = null;
       void performAutoSyncRef.current({ queueIfBusy: true });
-    }, AUTO_SYNC_BATCH_MS);
+    }, delayMs);
   }, [activeService]);
 
   const triggerEditAutoSyncRef = useRef(triggerEditAutoSync);
@@ -491,7 +492,7 @@ const Index = () => {
         pendingImmediateSyncRef.current = false;
         void performAutoSyncRef.current({ queueIfBusy: true });
       } else if (hasPendingCloudSyncRef.current && !autoSyncTimerRef.current) {
-        triggerEditAutoSyncRef.current();
+        triggerEditAutoSyncRef.current(syncSucceeded ? AUTO_SYNC_BATCH_MS : AUTO_SYNC_ERROR_RETRY_MS);
       }
     }
     prevSyncingRef.current = syncing;

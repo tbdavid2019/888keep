@@ -10,6 +10,9 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 ### English
 
 #### Fixed & Improved
+- **Fixed Persistent `HTTP 412` Sync Loops on Cloudflare Compression (`W/` Weak ETag)**:
+  - Fixed a root cause in `worker/vault.js` and `src/lib/cf-vault.ts` where Cloudflare's edge compression (`br`/`gzip` on `application/json`) weakened strong R2 `ETag` headers into `W/"..."` on `GET` responses, causing subsequent `PUT`/`DELETE` requests sending `If-Match: W/"..."` to fail R2's strong precondition check with `412 Precondition Failed` (`"The notes file changed on the server during sync"`) across edits, deletions, AI tagging, and space switches.
+  - Normalized `If-Match` to strong ETags in `worker/vault.js` and emitted `X-Vault-Etag` (consumed by `src/lib/cf-vault.ts`), with a regression test in `src/lib/cf-vault-etag.test.ts`.
 - **Immediate Cloud Sync for AI Batch Tagging & Pending Sync Indicator**:
   - Updated `BatchAiTagDialog` (`src/components/BatchAiTagDialog.tsx`) and `Index.tsx` (`syncNowForBatch`) so AI batch tagging (full completion, stop, or partial/429 stop), zero-quota local pre-tagging, and bulk tag clearing **immediately trigger cloud sync** instead of sitting in a 5-minute countdown window where closing the tab or sleeping the device aborted uploads.
   - Added clock-skew-safe `updatedAt: Math.max(now, note.updatedAt + 1)` in `handleApplyBatchTags` and `handleClearAllTags` so minor clock differences across devices never cause older cloud copies to overwrite newly generated tags.
@@ -23,6 +26,9 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 ### 繁體中文
 
 #### 修復與優化（Fixed & Improved）
+- **修復 Cloudflare 邊緣壓縮弱化 ETag（`W/"..."`）導致的 `412` 同步卡死與空間切換阻擋問題**：
+  - 根除 `worker/vault.js` 與 `src/lib/cf-vault.ts` 之條件寫入缺陷：Cloudflare 邊緣節點對 `application/json` 啟用 `br`/`gzip` 壓縮時會把 R2 強驗證碼 `ETag` 轉為弱驗證碼 `W/"..."`，導致後續 `PUT`/`DELETE` 帶入 `If-Match: W/"..."` 時全數被 R2 強比對拒絕並拋出 `412`（`The notes file changed on the server during sync`），使刪除、AI 標籤與切換個人／家庭空間同步失敗。
+  - 於 `worker/vault.js` 將 `If-Match` 正規化為強 ETag、於回應附上不被邊緣壓縮改寫的 `X-Vault-Etag`（`src/lib/cf-vault.ts` 優先讀取），並補上 `src/lib/cf-vault-etag.test.ts` 單元測試驗證。
 - **修復 AI 批次標籤未立即同步至雲端與跨裝置遺失問題**：
   - 更新 `BatchAiTagDialog`（`src/components/BatchAiTagDialog.tsx`）與 `Index.tsx`（`syncNowForBatch`）：完成 AI 批次分類（含中途停止、部分完成或遇 429 停止）、本地免費預分類與清空全部標籤後，皆會**立即觸發雲端同步**並顯示同步狀態與結果提示，不再停留在長達 5 分鐘的倒數視窗內，避免關掉分頁或裝置休眠導致尚未上傳雲端。
   - `handleApplyBatchTags` 與 `handleClearAllTags` 改採 `updatedAt: Math.max(now, note.updatedAt + 1)`，防止裝置間些微時鐘誤差導致舊版雲端資料蓋掉剛產生的標籤。

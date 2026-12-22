@@ -326,6 +326,15 @@ export const configureCfVaultImageFetcher = (space: VaultSpace | null): void => 
     });
 };
 
+const normalizeStrongEtag = (raw: string | null): string | null => {
+    if (!raw) return null;
+    const stripped = raw.trim().replace(/^W\//i, "");
+    return stripped || null;
+};
+
+const readResponseEtag = (res: Response): string | null =>
+    normalizeStrongEtag(res.headers.get("x-vault-etag") ?? res.headers.get("etag"));
+
 const getFile = async (
     space: VaultSpace,
     fileName: string,
@@ -356,7 +365,7 @@ const getFile = async (
     if (sessionSignal?.aborted) {
         throw new CfVaultHttpError(409, "Active vault session changed during sync");
     }
-    const etag = res.headers.get("etag");
+    const etag = readResponseEtag(res);
     if (etag) {
         etagFileCache.set(cacheKey, { etag, text });
     } else {
@@ -395,7 +404,7 @@ const putFile = async (
         throw new CfVaultPreconditionError();
     }
     if (!res.ok) throw await readHttpError(res);
-    const newEtag = res.headers.get("etag");
+    const newEtag = readResponseEtag(res);
     const cacheKey = `${space}:${fileName}`;
     if (newEtag) {
         etagFileCache.set(cacheKey, { etag: newEtag, text: body });

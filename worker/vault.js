@@ -26,6 +26,23 @@ const BLOB_ID_RE = /^img_[a-zA-Z0-9-]{4,80}$/;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MiB
 const sharedDecoder = new TextDecoder();
 
+/**
+ * Cloudflare's edge compression (gzip/br on application/json) weakens strong R2
+ * ETags to `W/"..."` on GET responses. Strip the weak prefix so R2's strong
+ * `If-Match` precondition on PUT/DELETE succeeds without 412 loops.
+ */
+const normalizeStrongIfMatch = (headerValue) =>
+    headerValue
+        .split(",")
+        .map((part) => {
+            const stripped = part.trim().replace(/^W\//i, "");
+            if (!stripped || stripped === "*") return stripped;
+            const bare = stripped.replace(/^"+|"+$/g, "");
+            return `"${bare}"`;
+        })
+        .filter(Boolean)
+        .join(", ");
+
 export const vaultKeyFor = (space, userId, fileName = "notes.json") =>
     space === "personal" ? `users/${userId}/${fileName}` : `shared/family/${fileName}`;
 
@@ -153,6 +170,7 @@ export const handleVaultApi = async (request, env, url) => {
             if (obj.body) await obj.body.cancel().catch(() => {});
             const headers = new Headers({
                 ETag: obj.httpEtag,
+                ...(obj.httpEtag ? { "X-Vault-Etag": obj.httpEtag } : {}),
                 "Cache-Control": "no-store",
             });
             setSecurityHeaders(headers);
@@ -166,6 +184,7 @@ export const handleVaultApi = async (request, env, url) => {
             "Content-Type": "application/json; charset=utf-8",
             "Content-Disposition": "attachment",
             ETag: obj.httpEtag,
+            ...(obj.httpEtag ? { "X-Vault-Etag": obj.httpEtag } : {}),
             "Cache-Control": "no-store",
         });
         setSecurityHeaders(headers);
@@ -219,7 +238,7 @@ export const handleVaultApi = async (request, env, url) => {
         let onlyIf;
         if (ifMatch || ifNoneMatch) {
             const condHeaders = new Headers();
-            if (ifMatch) condHeaders.set("if-match", ifMatch);
+            if (ifMatch) condHeaders.set("if-match", normalizeStrongIfMatch(ifMatch));
             if (ifNoneMatch) condHeaders.set("if-none-match", ifNoneMatch);
             onlyIf = condHeaders;
         }
@@ -257,7 +276,9 @@ export const handleVaultApi = async (request, env, url) => {
 
         const headers = new Headers({
             "Cache-Control": "no-store",
-            ...(putResult?.httpEtag ? { ETag: putResult.httpEtag } : {}),
+            ...(putResult?.httpEtag
+                ? { ETag: putResult.httpEtag, "X-Vault-Etag": putResult.httpEtag }
+                : {}),
         });
         setSecurityHeaders(headers);
         return new Response(null, { status: 204, headers });
@@ -275,7 +296,7 @@ export const handleVaultApi = async (request, env, url) => {
         // R2 delete() does not accept `onlyIf`; replace atomically with a tombstone object
         // guarded by native R2 `onlyIf: Headers` so a concurrent newer write is never erased.
         const condHeaders = new Headers();
-        condHeaders.set("if-match", ifMatch);
+        condHeaders.set("if-match", normalizeStrongIfMatch(ifMatch));
         const tombResult = await env.VAULT.put(key, "{}", {
             onlyIf: condHeaders,
             httpMetadata: { contentType: "application/json; charset=utf-8" },
