@@ -1157,7 +1157,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                 <DialogContent
                     data-morph={morph ? "true" : undefined}
                     className={cn(
-                        "note-editor-dialog z-[52] overflow-x-hidden",
+                        "note-editor-dialog z-[52] overflow-hidden",
                         isNoteTinted(color) && "note-tinted",
                         "fixed inset-0 translate-x-0 translate-y-0 left-0 top-0 w-full h-full max-w-none rounded-none sm:left-[50%] sm:top-[50%] sm:bottom-auto sm:translate-x-[-50%] sm:translate-y-[-50%] sm:w-full sm:max-w-[425px] sm:h-auto sm:max-h-[90vh] md:max-w-[600px] lg:max-w-[800px] sm:rounded-dialog flex flex-col p-0 gap-0 bg-note-editor-background dark:bg-note-editor-background text-foreground pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))] sm:pb-0 outline-none focus:outline-none focus-visible:ring-0 focus-visible:outline-none border-0",
                         // Avoid tailwindcss-animate slide/zoom conflicts when container-transform morph is active.
@@ -1212,7 +1212,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
 
                     {/* Scrollable Body */}
                     <div
-                        className="flex-auto overflow-y-auto min-h-0 p-4 cursor-text"
+                        className="note-editor-scroll flex-auto overflow-y-auto min-h-0 p-4 cursor-text"
                         onClick={(e) => {
                             if (e.target === e.currentTarget && !isChecklistMode && editor) {
                                 editor.chain().focus('end').run();
@@ -1533,7 +1533,64 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 <TooltipContent><p>{t("Add Photo")}</p></TooltipContent>
                             </Tooltip>
 
-                            {/* 5. Archive */}
+                            {/* 5. Drawing — Add drawing */}
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={isDeleted}
+                                        onClick={() => {
+                                            if (images.length >= IMAGES_PER_NOTE_MAX) {
+                                                toast.error(t("Maximum {{count}} images per note", { count: IMAGES_PER_NOTE_MAX }));
+                                                return;
+                                            }
+                                            setIsDrawingOpen(true);
+                                        }}
+                                        className="h-8 w-8 sm:h-9 sm:w-9 text-foreground/85"
+                                    >
+                                        <Brush className="h-4 w-4 sm:h-5 sm:w-5" />
+                                        <span className="sr-only">{tVault("drawing.addDrawing")}</span>
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent><p>{tVault("drawing.addDrawing")}</p></TooltipContent>
+                            </Tooltip>
+
+                            {/* 6. Checkboxes — Show / Hide */}
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={isDeleted}
+                                        onClick={handleToggleMode}
+                                        className="h-8 w-8 sm:h-9 sm:w-9 text-foreground/85"
+                                    >
+                                        <ListChecks className="h-4 w-4 sm:h-5 sm:w-5" />
+                                        <span className="sr-only">{isChecklistMode ? t("Hide Checkboxes") : t("Show Checkboxes")}</span>
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent><p>{isChecklistMode ? t("Hide Checkboxes") : t("Show Checkboxes")}</p></TooltipContent>
+                            </Tooltip>
+
+                            {/* 7. Labels */}
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={isDeleted}
+                                        onClick={() => setIsLabelsOpen(true)}
+                                        className="h-8 w-8 sm:h-9 sm:w-9 text-foreground/85"
+                                    >
+                                        <Tag className="h-4 w-4 sm:h-5 sm:w-5" />
+                                        <span className="sr-only">{t("Labels")}</span>
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent><p>{t("Labels")}</p></TooltipContent>
+                            </Tooltip>
+
+                            {/* 8. Archive */}
                             <Tooltip>
                                 <TooltipTrigger asChild>
                                     <Button
@@ -1550,7 +1607,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 <TooltipContent><p>{isArchived ? t("Unarchive") : t("Archive")}</p></TooltipContent>
                             </Tooltip>
 
-                            {/* 6. More menu (⋮) */}
+                            {/* 9. More menu (⋮) */}
                             <DropdownMenu>
                                 <Tooltip>
                                     <TooltipTrigger asChild>
@@ -1567,28 +1624,6 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                     <DropdownMenuItem onSelect={handleDelete} className="gap-2 text-destructive focus:text-destructive">
                                         <Trash2 className="h-4 w-4" />
                                         <span>{t("Delete")}</span>
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem disabled={isDeleted} onSelect={() => setIsLabelsOpen(true)} className="gap-2">
-                                        <Tag className="h-4 w-4" />
-                                        <span>{t("Labels")}</span>
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        disabled={isDeleted}
-                                        onSelect={() => {
-                                            if (images.length >= IMAGES_PER_NOTE_MAX) {
-                                                toast.error(t("Maximum {{count}} images per note", { count: IMAGES_PER_NOTE_MAX }));
-                                                return;
-                                            }
-                                            setIsDrawingOpen(true);
-                                        }}
-                                        className="gap-2"
-                                    >
-                                        <Brush className="h-4 w-4" />
-                                        <span>{tVault("drawing.addDrawing")}</span>
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem disabled={isDeleted} onSelect={handleToggleMode} className="gap-2">
-                                        <ListChecks className="h-4 w-4" />
-                                        <span>{isChecklistMode ? t("Hide Checkboxes") : t("Show Checkboxes")}</span>
                                     </DropdownMenuItem>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem onSelect={() => setDetectUrls(!detectUrls)} className="gap-2 justify-between">

@@ -15,7 +15,8 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
     - Removed the heavy desktop top bar divider and placed **Pin (`📌`)** cleanly inline to the right of the note title (keeping a compact `←` + `📌` bar on mobile).
     - Added a right-aligned **`Edited ...`** timestamp directly above the bottom toolbar (clicking opens `FileInfo`).
     - Moved text formatting (`B`, `I`, `U`) into a dedicated strip above the bottom toolbar when **`A`** is toggled on so bottom icons never shift position.
-    - Reordered bottom toolbar icons left-to-right to match Google Keep: **`A` (Formatting) → `🎨` (Color) → `🔔` (Reminder) → `🖼️` (Image) → `📥` (Archive) → `⋮` (More options: Delete, Labels, Add drawing, Checkboxes, Auto-detect URLs, Markdown view, Copy/Share/Save, Note info) → `↩` `↪` (Undo / Redo)**, with **`✨ AI Tags`** and **`Close`** on the right.
+    - Reordered bottom toolbar icons left-to-right to match Google Keep while keeping frequent actions directly accessible: **`A` (Formatting) → `🎨` (Color) → `🔔` (Reminder) → `🖼️` (Image) → `🖌️` (Add drawing) → `☑️` (Checkboxes) → `🏷️` (Labels) → `📥` (Archive) → `⋮` (More options: Delete, Auto-detect URLs, Markdown view, Copy/Share/Save, Note info) → `↩` `↪` (Undo / Redo)**, with **`✨ AI Tags`** and **`Close`** on the right.
+    - Applied `overflow-hidden` and a slim inset scrollbar (`.note-editor-scroll`) on the editor dialog so classic OS scrollbars never clip or square off the top-right rounded corner.
 - **Non-Destructive Markdown Display & Live Preview (`⌘⇧M` / Toolbar `⋮` / Settings)**:
   - Added display-only Markdown rendering (`src/lib/note-markdown-display.ts`, `src/lib/markdown-display-setting.ts`, and Obsidian-style cursor-aware ProseMirror Live Preview decorations `MarkdownDisplayLinks` in `src/lib/editor-extensions.ts` + `src/globals.css`) supporting headings (`# `–`###### `), bold (`**...**`), italic (`*...*`), inline code (`` `...` ``), fenced code blocks (```` ``` ````), strikethrough (`~~...~~`), blockquotes (`> `), lists (`•` bullets / numbered lists), horizontal rules (`---`), and clickable links (`[label](url)`) across `NoteCard`, `NoteEditor`, and `InlineNoteCreator` without ever mutating stored note content (safe against snake_case keys like `re_...`).
   - Inside `NoteEditor`, syntax markers (`# `, `**`, `*`, `` ` ``, `~~`, `> `, `- `, `---`, ```` ``` ````, `[...](url)`) collapse visually just like card view until you click/navigate onto that specific line to edit it, and return to clean rendered form on blur.
@@ -44,7 +45,8 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
     - 桌面版移除上方分隔頂欄，將 **釘選（`📌`）** 移至標題列右上角對齊（手機版保留簡潔 `←` ＋ `📌` 頂欄）；點擊標題或下方標籤皆更貼近原生體感。
     - 於底部工具列右上方加入 **`上次編輯時間：...`** 顯示（點擊可查看完整筆記資訊）。
     - 開啟文字樣式 **`A`** 時改於底部工具列上方展開獨立格式列（`B`、`I`、`U`），確保底部圖示位置固定不跳動。
-    - 底部工具列由左至右精準對齊 Google Keep 順序：**`A`（格式）→ `🎨`（背景顏色）→ `🔔`（提醒）→ `🖼️`（新增圖片）→ `📥`（封存）→ `⋮`（更多選項：刪除、標籤、繪圖、顯示／隱藏核取方塊、自動偵測網址、Markdown 顯示、複製／分享／匯出、筆記資訊）→ `↩` `↪`（復原／重做）**，右側配置 **`✨ AI 標籤`** 與 **`關閉`**。
+    - 底部工具列由左至右精準對齊 Google Keep 順序並保留高頻快捷按鈕：**`A`（格式）→ `🎨`（背景顏色）→ `🔔`（提醒）→ `🖼️`（新增圖片）→ `🖌️`（新增繪圖）→ `☑️`（顯示／隱藏核取方塊）→ `🏷️`（標籤）→ `📥`（封存）→ `⋮`（更多選項：刪除、自動偵測網址、Markdown 顯示、複製／分享／匯出、筆記資訊）→ `↩` `↪`（復原／重做）**，右側配置 **`✨ AI 標籤`** 與 **`關閉`**。
+    - 為筆記彈窗補上 `overflow-hidden` 與細緻內縮捲軸（`.note-editor-scroll`），修正部分系統顯示實體捲軸時破壞視窗右上角圓角的問題。
 - **支援筆記 Markdown 視覺化顯示與編輯器即時 Live Preview（`⌘⇧M`／工具列 `⋮`／設定）**：
   - 新增純顯示層 Markdown 渲染引擎（`src/lib/note-markdown-display.ts`、`src/lib/markdown-display-setting.ts` 與游標感知 Live Preview 外掛 `MarkdownDisplayLinks` / `src/globals.css`），於筆記卡片（`NoteCard`）、編輯器（`NoteEditor`）與快速建立列（`InlineNoteCreator`）即時呈現標題（`# `～`###### `）、粗體、斜體、行內程式碼、多行程式碼區塊（```` ``` ````）、刪除線、引言、項目清單、分隔線與可點擊 `[文字](網址)` 連結，**絕不改寫原始儲存內容**，並保護 `re_...` 等底線金鑰不誤判。
   - 點進編輯器檢視時，語法符號（`# `、`---`、`**`、`` ` ``、`>`、`- `、`[...](url)` 等）會如同卡片列表一樣自動隱藏渲染為標題／分隔線／引言／圓點清單；僅在點擊或移動游標進入該行編輯時才會顯示該行原始語法，移開或失焦即恢復乾淨排版。

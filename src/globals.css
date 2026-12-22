@@ -432,6 +432,30 @@
     padding-inline-end: 0.55rem;
   }
 
+  /* Slim, inset scrollbar for NoteEditor so classic scrollbars never break top-right rounded corners */
+  .note-editor-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--foreground) / 0.22) transparent;
+  }
+
+  .note-editor-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .note-editor-scroll::-webkit-scrollbar-track {
+    background: transparent;
+    margin: 8px 0;
+  }
+
+  .note-editor-scroll::-webkit-scrollbar-thumb {
+    background: hsl(var(--foreground) / 0.22);
+    border-radius: 9999px;
+  }
+
+  .note-editor-scroll::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--foreground) / 0.36);
+  }
+
   /* Accessibility: respect the OS-level reduced motion preference.
      Uses 0.01ms (not 0s) so transitionend/animationend events still fire,
      which prevents dialog and toast unmount logic from breaking. */
