@@ -21,7 +21,8 @@ import { useWebDav } from "@/hooks/use-webdav";
 import { useCfVault } from "@/hooks/use-cf-vault";
 import VaultBanner from "@/components/VaultBanner";
 import { useVaultAuth } from "@/context/vault-auth-provider";
-import { useVaultLocale } from "@/lib/vault-i18n";
+import { useVaultLocale, vt } from "@/lib/vault-i18n";
+import { getMarkdownDisplayEnabled, setMarkdownDisplayEnabled } from "@/lib/markdown-display-setting";
 import { registerVaultWebMcpTools } from "@/lib/webmcp-vault";
 import { useDropbox } from "@/hooks/use-dropbox";
 import { Loader2 } from "lucide-react";
@@ -2030,6 +2031,13 @@ const Index = () => {
       if (mod && e.shiftKey && key === "s" && activeService) {
         e.preventDefault();
         void performAutoSync();
+        return;
+      }
+      if (mod && e.shiftKey && key === "m") {
+        e.preventDefault();
+        const next = !getMarkdownDisplayEnabled();
+        setMarkdownDisplayEnabled(next);
+        showSuccess(vt(next ? "editor.markdownOn" : "editor.markdownOff"));
         return;
       }
 

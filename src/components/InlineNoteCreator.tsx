@@ -42,9 +42,12 @@ import {
   CustomLink,
   HardBreakOnEnter,
   LINK_OPTIONS,
+  MarkdownDisplayLinks,
+  MARKDOWN_DISPLAY_META,
   handleEditorLinkClick,
 } from "@/lib/editor-extensions";
 import { useUrlDetectionEnabled } from "@/lib/url-detection-setting";
+import { useMarkdownDisplayEnabled } from "@/lib/markdown-display-setting";
 import NoteColorPicker from "@/components/NoteColorPicker";
 import UndoRedoButtons from "@/components/UndoRedoButtons";
 import { useChecklistHistory } from "@/hooks/use-checklist-history";
@@ -166,6 +169,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
   const [showFormatting, setShowFormatting] = useState(false);
   const { tVault } = useVaultLocale();
   const [detectUrls] = useUrlDetectionEnabled();
+  const [markdownDisplay] = useMarkdownDisplayEnabled();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -182,6 +186,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
       Placeholder.configure({ placeholder: () => t("Take a note...") }),
       CustomLink.configure(LINK_OPTIONS),
       AutoDetectUrlLinks,
+      MarkdownDisplayLinks,
       CharacterCount.configure({ limit: BODY_MAX }),
       HardBreakOnEnter,
     ],
@@ -206,6 +211,12 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
       editor.view.dispatch(editor.state.tr.setMeta(AUTO_DETECT_URL_META, detectUrls));
     }
   }, [editor, detectUrls]);
+
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) {
+      editor.view.dispatch(editor.state.tr.setMeta(MARKDOWN_DISPLAY_META, markdownDisplay));
+    }
+  }, [editor, markdownDisplay]);
 
   // True when the editor holds no visible text (an empty editor still
   // serialises to "<p></p>", so the HTML string can't be tested directly).

@@ -21,7 +21,7 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Upload, Bell, Info, Palette, Copy, Share2, Sparkles, Loader2, Brush, Link2 } from "lucide-react";
+import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Bell, Info, Palette, Copy, Share2, Sparkles, Loader2, Brush, Link2, FileCode2, MoreVertical, Check } from "lucide-react";
 import DrawingDialog from "@/components/DrawingDialog";
 import { generateNoteHashtags } from "@/lib/ai-client";
 import { getRuntimeConfig } from "@/lib/runtime-config";
@@ -30,6 +30,8 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import NoteLabels from "@/components/NoteLabels";
@@ -72,8 +74,9 @@ import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import CharacterCount from '@tiptap/extension-character-count'
-import { AutoDetectUrlLinks, AUTO_DETECT_URL_META, CustomLink, handleEditorLinkClick, HardBreakOnEnter, LINK_OPTIONS } from "@/lib/editor-extensions"
+import { AutoDetectUrlLinks, AUTO_DETECT_URL_META, CustomLink, handleEditorLinkClick, HardBreakOnEnter, LINK_OPTIONS, MarkdownDisplayLinks, MARKDOWN_DISPLAY_META } from "@/lib/editor-extensions"
 import { useUrlDetectionEnabled } from "@/lib/url-detection-setting";
+import { useMarkdownDisplayEnabled } from "@/lib/markdown-display-setting";
 import { clearEditorHistory, loadEditorContent } from "@/lib/editor-history"
 import { LinkHighlightedTextarea } from "@/components/LinkHighlightedTextarea"
 import { TITLE_MAX, BODY_MAX, IMAGES_PER_NOTE_MAX } from "../lib/note-limits"
@@ -150,6 +153,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     const isGeneratingTags = generatingNoteKey !== null && generatingNoteKey === currentNoteKey;
     const { locale, tVault } = useVaultLocale();
     const [detectUrls, setDetectUrls] = useUrlDetectionEnabled();
+    const [markdownDisplay, setMarkdownDisplay] = useMarkdownDisplayEnabled();
     const aiEnabled = Boolean(getRuntimeConfig().aiEnabled);
     useEffect(() => {
         editorSessionRef.current += 1;
@@ -195,6 +199,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     const [color, setColor] = useState<string>(DEFAULT_NOTE_COLOR);
     const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
     const [isDrawingOpen, setIsDrawingOpen] = useState(false);
+    const [lastEditedAt, setLastEditedAt] = useState<number | undefined>(initialNote?.updatedAt);
     const drawingCloseRef = useRef<(() => void) | null>(null);
 
     const noteIdRef = useRef<string>(initialNote?.id || safeRandomUUID());
@@ -306,6 +311,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
             }),
             CustomLink.configure(LINK_OPTIONS),
             AutoDetectUrlLinks,
+            MarkdownDisplayLinks,
             CharacterCount.configure({ limit: BODY_MAX }),
             HardBreakOnEnter,
         ],
@@ -334,6 +340,12 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
             editor.view.dispatch(editor.state.tr.setMeta(AUTO_DETECT_URL_META, detectUrls));
         }
     }, [editor, detectUrls]);
+
+    useEffect(() => {
+        if (editor && !editor.isDestroyed) {
+            editor.view.dispatch(editor.state.tr.setMeta(MARKDOWN_DISPLAY_META, markdownDisplay));
+        }
+    }, [editor, markdownDisplay]);
 
     const prevInitialNoteIdRef = useRef<string | undefined>(undefined);
 
@@ -396,6 +408,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
             images: noteImages,
         });
         lastSavedUpdatedAtRef.current = note.updatedAt;
+        setLastEditedAt(note.updatedAt);
     };
 
     // Initialize form
@@ -413,6 +426,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                 noteIdRef.current = safeRandomUUID();
                 baselineNoteSnapshotRef.current = null;
                 lastSavedUpdatedAtRef.current = undefined;
+                setLastEditedAt(undefined);
                 setTitle("");
                 setContent("");
                 setTags("");
@@ -618,6 +632,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
         onSave(note);
         baselineNoteSnapshotRef.current = makeNoteSnapshot(note);
         lastSavedUpdatedAtRef.current = note.updatedAt;
+        setLastEditedAt(note.updatedAt);
     };
 
     // The open note was changed outside the app, e.g. ticked in a home-screen widget:
@@ -1158,23 +1173,18 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                     <DialogTitle className="sr-only">{t("Edit Note")}</DialogTitle>
                     <DialogDescription className="sr-only">{t("Note editor modal")}</DialogDescription>
 
-                    {/* Header */}
-                    <div className="flex justify-between items-center p-2 border-b border-border shrink-0">
-                        {/* ... existing header ... */}
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon" onClick={handleCloseEditor}>
-                                    <ArrowLeft className="h-5 w-5 text-foreground/85 rtl:-scale-x-100" />
-                                    <span className="sr-only">{t("Back")}</span>
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent><p>{t("Back")}</p></TooltipContent>
-                        </Tooltip>
-
-                        <div className="flex gap-2">
-                            {!isDeleted && (
-                                <UndoRedoButtons editor={editor} isListMode={isChecklistMode} list={checklistHistory} />
-                            )}
+                    {/* Mobile-only compact Header (Desktop matches Google Keep with Title + Pin inline) */}
+                    {isMobile && (
+                        <div className="flex justify-between items-center px-2 pt-2 pb-1 shrink-0">
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon" onClick={handleCloseEditor}>
+                                        <ArrowLeft className="h-5 w-5 text-foreground/85 rtl:-scale-x-100" />
+                                        <span className="sr-only">{t("Back")}</span>
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent><p>{t("Back")}</p></TooltipContent>
+                            </Tooltip>
 
                             <Tooltip>
                                 <TooltipTrigger asChild>
@@ -1191,41 +1201,8 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 </TooltipTrigger>
                                 <TooltipContent><p>{isPinned ? t("Unpin") : t("Pin")}</p></TooltipContent>
                             </Tooltip>
-
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        id="reminder-bell-button"
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled={isDeleted}
-                                        onClick={() => setIsReminderSheetOpen(true)}
-                                        className={reminder ? "text-highlight" : "text-foreground/85"}
-                                    >
-                                        <Bell className={`h-5 w-5 ${reminder ? "fill-highlight" : ""}`} />
-                                        <span className="sr-only">{reminder ? t("Edit reminder") : t("Set reminder")}</span>
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent><p>{reminder ? t("Edit reminder") : t("Set reminder")}</p></TooltipContent>
-                            </Tooltip>
-
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled={isDeleted}
-                                        onClick={handleArchiveToggle}
-                                        className={isArchived ? "text-highlight" : "text-foreground/85"}
-                                    >
-                                        <Archive className="h-5 w-5" />
-                                        <span className="sr-only">{isArchived ? t("Unarchive") : t("Archive")}</span>
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent><p>{isArchived ? t("Unarchive") : t("Archive")}</p></TooltipContent>
-                            </Tooltip>
                         </div>
-                    </div>
+                    )}
 
                     {/* Scrollable Body */}
                     <div
@@ -1308,8 +1285,8 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                             </div>
                         )}
 
-                        {/* Title */}
-                        <div className="border-b border-foreground/[0.08] pb-2 mb-3">
+                        {/* Title + Desktop Pin (Google Keep alignment) */}
+                        <div className="flex items-start gap-2 mb-3">
                             <LinkHighlightedTextarea
                                 id="title"
                                 ref={titleTextareaRef}
@@ -1336,9 +1313,29 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 }}
                                 rows={1}
                                 readOnly={isDeleted}
-                                className="w-full bg-transparent text-foreground border-0 focus:outline-none text-xl font-semibold px-0 placeholder:text-muted-foreground resize-none overflow-hidden h-auto"
+                                className="flex-1 bg-transparent text-foreground border-0 focus:outline-none text-xl font-semibold px-0 placeholder:text-muted-foreground resize-none overflow-hidden h-auto"
                                 placeholder={t("Title")}
                             />
+                            {!isMobile && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            disabled={isDeleted}
+                                            onClick={() => setIsPinned(!isPinned)}
+                                            className={cn(
+                                                "shrink-0 -mt-1 -me-1",
+                                                isPinned ? "text-highlight" : "text-foreground/75 hover:text-foreground",
+                                            )}
+                                        >
+                                            <Pin className={`h-5 w-5 ${isPinned ? "fill-highlight" : ""}`} />
+                                            <span className="sr-only">{isPinned ? t("Unpin") : t("Pin")}</span>
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent><p>{isPinned ? t("Unpin") : t("Pin")}</p></TooltipContent>
+                                </Tooltip>
+                            )}
                         </div>
 
                         {/* Reminder chip */}
@@ -1377,13 +1374,16 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                     return tagList.length > 0 ? (
                                         <div className="mt-3 mx-4 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
                                             {tagList.map((tag) => (
-                                                <span
+                                                <button
+                                                    type="button"
                                                     key={tag}
                                                     dir="auto"
-                                                    className="px-2.5 py-1 text-xs rounded-full bg-background text-secondary-foreground border border-foreground/10"
+                                                    disabled={isDeleted}
+                                                    onClick={() => setIsLabelsOpen(true)}
+                                                    className="px-2.5 py-1 text-xs rounded-full bg-background text-secondary-foreground border border-foreground/10 hover:bg-muted/80 transition-colors"
                                                 >
                                                     {tag}
-                                                </span>
+                                                </button>
                                             ))}
                                         </div>
                                     ) : null;
@@ -1398,13 +1398,16 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                     return tagList.length > 0 ? (
                                         <div className="mt-3 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
                                             {tagList.map((tag) => (
-                                                <span
+                                                <button
+                                                    type="button"
                                                     key={tag}
                                                     dir="auto"
-                                                    className="px-2.5 py-1 text-xs rounded-full bg-background text-secondary-foreground border border-foreground/10"
+                                                    disabled={isDeleted}
+                                                    onClick={() => setIsLabelsOpen(true)}
+                                                    className="px-2.5 py-1 text-xs rounded-full bg-background text-secondary-foreground border border-foreground/10 hover:bg-muted/80 transition-colors"
                                                 >
                                                     {tag}
-                                                </span>
+                                                </button>
                                             ))}
                                         </div>
                                     ) : null;
@@ -1413,54 +1416,64 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                         )}
                     </div>
 
-                    {/* Mobile formatting bar — sits above the footer so the icon row can't overflow */}
-                    {isMobile && canFormat && (
-                        <div className="flex items-center gap-2 px-2 py-1 border-t border-border shrink-0">
+                    {/* Edited timestamp — right-aligned above bottom bar (Google Keep layout) */}
+                    {(lastEditedAt ?? initialNote?.updatedAt) && (
+                        <div className="px-4 pt-1 pb-0.5 flex justify-end shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => initialNote && setIsFileInfoOpen(true)}
+                                disabled={!initialNote}
+                                className="text-xs text-muted-foreground hover:text-foreground transition-colors disabled:cursor-default"
+                            >
+                                {tVault("editor.editedAt", {
+                                    time: new Intl.DateTimeFormat(locale === "zh-TW" ? "zh-TW" : undefined, {
+                                        month: "short",
+                                        day: "numeric",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                    }).format(new Date((lastEditedAt ?? initialNote?.updatedAt)!)),
+                                })}
+                            </button>
+                        </div>
+                    )}
+
+                    {/* Formatting strip — sits directly above the bottom bar on desktop & mobile */}
+                    {!isChecklistMode && canFormat && (
+                        <div className="flex items-center gap-1 px-3 py-1 border-t border-foreground/[0.06] bg-muted/30 shrink-0">
                             {formattingButtons}
                         </div>
                     )}
 
-                    {/* Footer */}
-                    <DialogFooter className="flex flex-row items-center justify-between sm:justify-between p-2 border-t border-border shrink-0">
-                        <div className="flex flex-wrap gap-0.5 sm:gap-2">
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon" disabled={isDeleted} onClick={() => { expectExternalActivity(); fileInputRef.current?.click(); }} className="text-foreground/85">
-                                        <ImageIcon className="h-5 w-5" />
-                                        <span className="sr-only">{t("Add Photo")}</span>
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent><p>{t("Add Photo")}</p></TooltipContent>
-                            </Tooltip>
-
+                    {/* Footer — exact Google Keep bottom bar order: A · Palette · Bell · Image · Archive · More · Undo/Redo ... Close */}
+                    <DialogFooter className="flex flex-row items-center justify-between sm:justify-between px-2 py-1.5 sm:px-3 sm:py-2 border-t border-foreground/[0.06] shrink-0">
+                        <div className="flex flex-wrap items-center gap-0 sm:gap-1">
+                            {/* 1. A — Formatting */}
                             <Tooltip>
                                 <TooltipTrigger asChild>
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        disabled={isDeleted}
-                                        onClick={() => {
-                                            if (images.length >= IMAGES_PER_NOTE_MAX) {
-                                                toast.error(t("Maximum {{count}} images per note", { count: IMAGES_PER_NOTE_MAX }));
-                                                return;
-                                            }
-                                            setIsDrawingOpen(true);
-                                        }}
-                                        className="text-foreground/85"
+                                        disabled={isDeleted || isChecklistMode}
+                                        className={cn(
+                                            "h-8 w-8 sm:h-9 sm:w-9 text-foreground/85",
+                                            !isChecklistMode && showFormatting && "bg-brand-container text-brand-container-foreground",
+                                        )}
+                                        onClick={() => setShowFormatting(!showFormatting)}
                                     >
-                                        <Brush className="h-5 w-5" />
-                                        <span className="sr-only">{tVault("drawing.addDrawing")}</span>
+                                        <Type className="h-4 w-4 sm:h-5 sm:w-5" />
+                                        <span className="sr-only">{t("Formatting")}</span>
                                     </Button>
                                 </TooltipTrigger>
-                                <TooltipContent><p>{tVault("drawing.addDrawing")}</p></TooltipContent>
+                                <TooltipContent><p>{t("Formatting")}</p></TooltipContent>
                             </Tooltip>
 
+                            {/* 2. Palette — Background color */}
                             <Popover open={isColorPickerOpen} onOpenChange={setIsColorPickerOpen}>
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <PopoverTrigger asChild>
-                                            <Button variant="ghost" size="icon" disabled={isDeleted} className="text-foreground/85">
-                                                <Palette className="h-5 w-5" />
+                                            <Button variant="ghost" size="icon" disabled={isDeleted} className="h-8 w-8 sm:h-9 sm:w-9 text-foreground/85">
+                                                <Palette className="h-4 w-4 sm:h-5 sm:w-5" />
                                                 <span className="sr-only">{t("Colour")}</span>
                                             </Button>
                                         </PopoverTrigger>
@@ -1479,127 +1492,146 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 </PopoverContent>
                             </Popover>
 
+                            {/* 3. Bell — Reminder */}
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon" disabled={isDeleted} onClick={handleToggleMode} className="text-foreground/85">
-                                        <ListChecks className="h-5 w-5" />
-                                        <span className="sr-only">{isChecklistMode ? t("Hide Checkboxes") : t("Show Checkboxes")}</span>
+                                    <Button
+                                        id="reminder-bell-button"
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={isDeleted}
+                                        onClick={() => setIsReminderSheetOpen(true)}
+                                        className={cn("h-8 w-8 sm:h-9 sm:w-9", reminder ? "text-highlight" : "text-foreground/85")}
+                                    >
+                                        <Bell className={`h-4 w-4 sm:h-5 sm:w-5 ${reminder ? "fill-highlight" : ""}`} />
+                                        <span className="sr-only">{reminder ? t("Edit reminder") : t("Set reminder")}</span>
                                     </Button>
                                 </TooltipTrigger>
-                                <TooltipContent><p>{isChecklistMode ? t("Hide Checkboxes") : t("Show Checkboxes")}</p></TooltipContent>
+                                <TooltipContent><p>{reminder ? t("Edit reminder") : t("Set reminder")}</p></TooltipContent>
                             </Tooltip>
 
+                            {/* 4. Image — Add image */}
                             <Tooltip>
                                 <TooltipTrigger asChild>
                                     <Button
                                         variant="ghost"
                                         size="icon"
                                         disabled={isDeleted}
-                                        className="text-foreground/85"
-                                        onClick={() => setIsLabelsOpen(true)}
+                                        onClick={() => { expectExternalActivity(); fileInputRef.current?.click(); }}
+                                        className="h-8 w-8 sm:h-9 sm:w-9 text-foreground/85"
                                     >
-                                        <Tag className="h-5 w-5" />
-                                        <span className="sr-only">{t("Labels")}</span>
+                                        <ImageIcon className="h-4 w-4 sm:h-5 sm:w-5" />
+                                        <span className="sr-only">{t("Add Photo")}</span>
                                     </Button>
                                 </TooltipTrigger>
-                                <TooltipContent><p>{t("Labels")}</p></TooltipContent>
+                                <TooltipContent><p>{t("Add Photo")}</p></TooltipContent>
                             </Tooltip>
 
-                            {/* Rich text formatting is text-notes only — checklist items are plain text,
-                                so the whole T group is hidden rather than shown as a dead toggle. */}
-                            {!isChecklistMode && (
-                                <div className={`flex items-center gap-2 rounded-lg transition-colors ${!isMobile && canFormat ? "bg-muted px-1" : ""}`}>
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                disabled={isDeleted}
-                                                className={cn("text-foreground/85", showFormatting && "bg-brand-container text-brand-container-foreground")}
-                                                onClick={() => setShowFormatting(!showFormatting)}
-                                            >
-                                                <Type className="h-5 w-5" />
-                                                <span className="sr-only">{t("Formatting")}</span>
-                                            </Button>
-                                        </TooltipTrigger>
-                                        <TooltipContent><p>{t("Formatting")}</p></TooltipContent>
-                                    </Tooltip>
-
-                                    {!isMobile && canFormat && formattingButtons}
-                                </div>
-                            )}
-
+                            {/* 5. Archive */}
                             <Tooltip>
                                 <TooltipTrigger asChild>
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="text-foreground/85"
-                                        onClick={() => setIsFileInfoOpen(true)}
+                                        disabled={isDeleted}
+                                        onClick={handleArchiveToggle}
+                                        className={cn("h-8 w-8 sm:h-9 sm:w-9", isArchived ? "text-highlight" : "text-foreground/85")}
                                     >
-                                        <Info className="h-5 w-5" />
-                                        <span className="sr-only">{t("Note Info")}</span>
+                                        <Archive className="h-4 w-4 sm:h-5 sm:w-5" />
+                                        <span className="sr-only">{isArchived ? t("Unarchive") : t("Archive")}</span>
                                     </Button>
                                 </TooltipTrigger>
-                                <TooltipContent><p>{t("Note Info")}</p></TooltipContent>
+                                <TooltipContent><p>{isArchived ? t("Unarchive") : t("Archive")}</p></TooltipContent>
                             </Tooltip>
 
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-pressed={detectUrls}
-                                        className={cn(
-                                            "text-foreground/85",
-                                            detectUrls && "bg-brand-container text-brand-container-foreground",
-                                        )}
-                                        onClick={() => setDetectUrls(!detectUrls)}
-                                    >
-                                        <Link2 className="h-5 w-5" />
-                                        <span className="sr-only">{tVault("settings.detectUrls")}</span>
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                    <p>{detectUrls ? tVault("editor.detectUrlsOn") : tVault("editor.detectUrlsOff")}</p>
-                                </TooltipContent>
-                            </Tooltip>
-
-                        </div>
-
-                        <div className="flex gap-1 sm:gap-2">
-                            {/* One button for copy, share and save: the phone footer has no room for three. */}
+                            {/* 6. More menu (⋮) */}
                             <DropdownMenu>
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <DropdownMenuTrigger asChild>
-                                            <Button variant="ghost" size="icon" disabled={isDeleted} className="text-foreground/85">
-                                                <Upload className="h-5 w-5" />
-                                                <span className="sr-only">{t("Copy, share or save")}</span>
+                                            <Button variant="ghost" size="icon" className="h-8 w-8 sm:h-9 sm:w-9 text-foreground/85">
+                                                <MoreVertical className="h-4 w-4 sm:h-5 sm:w-5" />
+                                                <span className="sr-only">{tVault("editor.moreOptions")}</span>
                                             </Button>
                                         </DropdownMenuTrigger>
                                     </TooltipTrigger>
-                                    <TooltipContent><p>{t("Copy, share or save")}</p></TooltipContent>
+                                    <TooltipContent><p>{tVault("editor.moreOptions")}</p></TooltipContent>
                                 </Tooltip>
-                                <DropdownMenuContent side="top" align="end" className="w-48">
-                                    <DropdownMenuItem onSelect={() => { void handleCopyText(); }} className="gap-2">
+                                <DropdownMenuContent side="top" align="start" className="w-56">
+                                    <DropdownMenuItem onSelect={handleDelete} className="gap-2 text-destructive focus:text-destructive">
+                                        <Trash2 className="h-4 w-4" />
+                                        <span>{t("Delete")}</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem disabled={isDeleted} onSelect={() => setIsLabelsOpen(true)} className="gap-2">
+                                        <Tag className="h-4 w-4" />
+                                        <span>{t("Labels")}</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        disabled={isDeleted}
+                                        onSelect={() => {
+                                            if (images.length >= IMAGES_PER_NOTE_MAX) {
+                                                toast.error(t("Maximum {{count}} images per note", { count: IMAGES_PER_NOTE_MAX }));
+                                                return;
+                                            }
+                                            setIsDrawingOpen(true);
+                                        }}
+                                        className="gap-2"
+                                    >
+                                        <Brush className="h-4 w-4" />
+                                        <span>{tVault("drawing.addDrawing")}</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem disabled={isDeleted} onSelect={handleToggleMode} className="gap-2">
+                                        <ListChecks className="h-4 w-4" />
+                                        <span>{isChecklistMode ? t("Hide Checkboxes") : t("Show Checkboxes")}</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onSelect={() => setDetectUrls(!detectUrls)} className="gap-2 justify-between">
+                                        <span className="flex items-center gap-2">
+                                            <Link2 className="h-4 w-4" />
+                                            <span>{tVault("settings.detectUrls")}</span>
+                                        </span>
+                                        {detectUrls && <Check className="h-4 w-4 text-brand" />}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => setMarkdownDisplay(!markdownDisplay)} className="gap-2 justify-between">
+                                        <span className="flex items-center gap-2">
+                                            <FileCode2 className="h-4 w-4" />
+                                            <span>{tVault("settings.markdownDisplay")}</span>
+                                        </span>
+                                        {markdownDisplay && <Check className="h-4 w-4 text-brand" />}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground py-1">
+                                        {t("Copy, share or save")}
+                                    </DropdownMenuLabel>
+                                    <DropdownMenuItem disabled={isDeleted} onSelect={() => { void handleCopyText(); }} className="gap-2">
                                         <Copy className="h-4 w-4" />
                                         <span>{t("Copy as text")}</span>
                                     </DropdownMenuItem>
                                     {canShareText && (
-                                        <DropdownMenuItem onSelect={() => { void handleShareText(); }} className="gap-2">
+                                        <DropdownMenuItem disabled={isDeleted} onSelect={() => { void handleShareText(); }} className="gap-2">
                                             <Share2 className="h-4 w-4" />
                                             <span>{t("Share as text")}</span>
                                         </DropdownMenuItem>
                                     )}
-                                    <DropdownMenuItem onSelect={() => { void handleExport(); }} className="gap-2">
+                                    <DropdownMenuItem disabled={isDeleted} onSelect={() => { void handleExport(); }} className="gap-2">
                                         <FileDown className="h-4 w-4" />
                                         <span>{t("Save to device")}</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onSelect={() => setIsFileInfoOpen(true)} className="gap-2">
+                                        <Info className="h-4 w-4" />
+                                        <span>{t("Note Info")}</span>
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
                             </DropdownMenu>
 
+                            {/* 7. Undo / Redo */}
+                            {!isDeleted && (
+                                <UndoRedoButtons editor={editor} isListMode={isChecklistMode} list={checklistHistory} />
+                            )}
+                        </div>
+
+                        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                             {aiEnabled && !isDeleted && (
                                 <Tooltip>
                                     <TooltipTrigger asChild>
@@ -1609,7 +1641,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                             size="sm"
                                             onClick={() => void handleGenerateAiTags()}
                                             disabled={isGeneratingTags}
-                                            className="h-9 px-2.5 gap-1 text-brand hover:text-brand/80"
+                                            className="h-8 px-2 gap-1 text-brand hover:text-brand/80"
                                         >
                                             {isGeneratingTags ? (
                                                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1625,15 +1657,15 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 </Tooltip>
                             )}
 
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon" onClick={handleDelete} className="text-foreground/85 hover:text-destructive">
-                                        <Trash2 className="h-5 w-5" />
-                                        <span className="sr-only">{t("Delete")}</span>
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent><p>{t("Delete")}</p></TooltipContent>
-                            </Tooltip>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={handleCloseEditor}
+                                className="h-8 px-3 text-sm font-medium text-foreground/85 hover:text-foreground"
+                            >
+                                {t("Close")}
+                            </Button>
                         </div>
                     </DialogFooter>
 

@@ -9,7 +9,16 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 
 ### English
 
-#### Fixed & Improved
+#### Added & Improved
+- **Google Keep–Aligned Note Editor Layout & Bottom Toolbar (`NoteEditor.tsx`)**:
+  - Aligned the note dialog layout and bottom toolbar button order directly with Google Keep muscle memory:
+    - Removed the heavy desktop top bar divider and placed **Pin (`📌`)** cleanly inline to the right of the note title (keeping a compact `←` + `📌` bar on mobile).
+    - Added a right-aligned **`Edited ...`** timestamp directly above the bottom toolbar (clicking opens `FileInfo`).
+    - Moved text formatting (`B`, `I`, `U`) into a dedicated strip above the bottom toolbar when **`A`** is toggled on so bottom icons never shift position.
+    - Reordered bottom toolbar icons left-to-right to match Google Keep: **`A` (Formatting) → `🎨` (Color) → `🔔` (Reminder) → `🖼️` (Image) → `📥` (Archive) → `⋮` (More options: Delete, Labels, Add drawing, Checkboxes, Auto-detect URLs, Markdown view, Copy/Share/Save, Note info) → `↩` `↪` (Undo / Redo)**, with **`✨ AI Tags`** and **`Close`** on the right.
+- **Non-Destructive Markdown Display & Instant Toggle (`⌘⇧M` / Toolbar `⋮` / Settings)**:
+  - Added display-only Markdown rendering (`src/lib/note-markdown-display.ts`, `src/lib/markdown-display-setting.ts`, and ProseMirror decoration plugin `MarkdownDisplayLinks` in `src/lib/editor-extensions.ts`) supporting headings (`# `–`###### `), bold (`**...**`), italic (`*...*`), inline code (`` `...` ``), fenced code blocks (```` ``` ````), strikethrough (`~~...~~`), blockquotes (`> `), lists (`- ` / `1. `), horizontal rules (`---`), and clickable links (`[label](url)`) across `NoteCard`, `NoteEditor`, and `InlineNoteCreator` without ever mutating stored note content (safe against snake_case keys like `re_...`).
+  - Users can toggle Markdown rendering ON/OFF anytime via **`⋮` → Render Markdown** in `NoteEditor`, the switch in `SettingsDialog`, or the global keyboard shortcut **`⌘⇧M` / `Ctrl+Shift+M`** (documented in `ShortcutsDialog`).
 - **Fixed Enter Line-Break & Paragraph Spacing Consistency (Google Keep Parity)**:
   - Added `prose-p:my-0` (and tight heading/list spacing) to `NoteEditor.tsx` and `InlineNoteCreator.tsx` to match `NoteCard.tsx`, eliminating the `1.25em` blank-line gap between pasted/imported `<p>` blocks while keeping intentional empty `<p></p>` lines visible on cards via `.prose:not(.ProseMirror) p:empty::before`.
   - Scoped `HardBreakOnEnter` (`src/lib/editor-extensions.ts`) to top-level plain paragraphs (`depth === 1`) so `Enter` inside bullet lists, numbered lists, headings, blockquotes, and code blocks behaves naturally.
@@ -28,7 +37,16 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 
 ### 繁體中文
 
-#### 修復與優化（Fixed & Improved）
+#### 新增與優化（Added & Improved）
+- **全面對齊 Google Keep 筆記視窗與底部工具列順序（`NoteEditor.tsx`）**：
+  - 依 Google Keep 肌肉記憶重整整個筆記編輯視窗與底部工具列配置：
+    - 桌面版移除上方分隔頂欄，將 **釘選（`📌`）** 移至標題列右上角對齊（手機版保留簡潔 `←` ＋ `📌` 頂欄）；點擊標題或下方標籤皆更貼近原生體感。
+    - 於底部工具列右上方加入 **`上次編輯時間：...`** 顯示（點擊可查看完整筆記資訊）。
+    - 開啟文字樣式 **`A`** 時改於底部工具列上方展開獨立格式列（`B`、`I`、`U`），確保底部圖示位置固定不跳動。
+    - 底部工具列由左至右精準對齊 Google Keep 順序：**`A`（格式）→ `🎨`（背景顏色）→ `🔔`（提醒）→ `🖼️`（新增圖片）→ `📥`（封存）→ `⋮`（更多選項：刪除、標籤、繪圖、顯示／隱藏核取方塊、自動偵測網址、Markdown 顯示、複製／分享／匯出、筆記資訊）→ `↩` `↪`（復原／重做）**，右側配置 **`✨ AI 標籤`** 與 **`關閉`**。
+- **支援筆記 Markdown 視覺化顯示與即時切換開關（`⌘⇧M`／工具列 `⋮`／設定）**：
+  - 新增純顯示層 Markdown 渲染引擎（`src/lib/note-markdown-display.ts`、`src/lib/markdown-display-setting.ts` 與編輯器 ProseMirror 裝飾外掛 `MarkdownDisplayLinks`），於筆記卡片（`NoteCard`）、編輯器（`NoteEditor`）與快速建立列（`InlineNoteCreator`）即時呈現標題（`# `～`###### `）、粗體、斜體、行內程式碼、多行程式碼區塊（```` ``` ````）、刪除線、引言、項目清單、分隔線與可點擊 `[文字](網址)` 連結，**絕不改寫原始儲存內容**，並保護 `re_...` 等底線金鑰不誤判。
+  - 使用者可隨時透過 `NoteEditor` 底部 **`⋮` → 筆記內渲染 Markdown 顯示**、`Settings` 開關或全域快捷鍵 **`⌘⇧M` / `Ctrl+Shift+M`** 一鍵關閉，切回純原始文字檢視（已收錄於 `?` 快捷鍵說明）。
 - **修復編輯器 Enter 換行與段落間距不一致問題（對齊 Google Keep 體驗）**：
   - 於 `NoteEditor.tsx` 與 `InlineNoteCreator.tsx` 補齊與 `NoteCard.tsx` 一致的 `prose-p:my-0`（以及標題／清單緊湊間距），消除貼上、匯入或清單轉文字之 `<p>` 段落與 `<br>` 換行之間出現 `1.25em` 莫名空行的落差，並於 `src/globals.css` 確保空白 `<p></p>` 在筆記卡片上維持單行高度。
   - 將 `HardBreakOnEnter`（`src/lib/editor-extensions.ts`）限定於頂層純文字段落（`depth === 1`），讓項目符號清單、編號清單、標題、引言與程式碼區塊內的 `Enter` 行為恢復正常。

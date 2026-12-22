@@ -18,6 +18,8 @@ import type { DraggableAttributes, DraggableSyntheticListeners } from "@dnd-kit/
 import { useState, useEffect, useRef } from "react";
 import { getImageSrc } from "@/lib/image-storage";
 import { sanitizeNoteHtml } from "@/lib/note-html-sanitizer";
+import { renderNoteHtmlWithMarkdown } from "@/lib/note-markdown-display";
+import { useMarkdownDisplayEnabled } from "@/lib/markdown-display-setting";
 import { htmlToPlainText } from "@/utils/note-markdown-format";
 
 export interface NoteCardProps {
@@ -126,6 +128,7 @@ const NoteCard: React.FC<NoteCardProps> = ({
   const visibleChecked = display.checked.slice(0, remainingSlots);
 
   const [showCompleted, setShowCompleted] = useState(true);
+  const [markdownDisplay] = useMarkdownDisplayEnabled();
 
   const [bannerSrc, setBannerSrc] = useState<string | null>(null);
 
@@ -141,7 +144,7 @@ const NoteCard: React.FC<NoteCardProps> = ({
   // The header and content only, not the whole card: skipping clips to its
   // box, and the selection tick sits across the card's corner.
   const bodyRef = useRef<HTMLDivElement>(null);
-  useSkipOffscreen(bodyRef, !isOverlay, [note, showCompleted, bannerSrc]);
+  useSkipOffscreen(bodyRef, !isOverlay, [note, showCompleted, bannerSrc, markdownDisplay]);
 
   // The card is a button (open, or move with the keyboard); name it by its
   // title, or the start of its text when it has none.
@@ -348,8 +351,12 @@ const NoteCard: React.FC<NoteCardProps> = ({
           );
         })() : (
           <div
-            className="auto-dir text-sm text-secondary-foreground max-h-[300px] overflow-hidden text-ellipsis prose prose-sm max-w-none min-w-0 w-full dark:prose-invert prose-p:my-0 prose-headings:my-1 [overflow-wrap:anywhere] [word-break:break-word] [&_*]:[overflow-wrap:anywhere] [&_*]:[word-break:break-word] pointer-events-none [&_a]:no-underline [&_a]:text-inherit [&_a]:cursor-default"
-            dangerouslySetInnerHTML={{ __html: sanitizeNoteHtml(note.content) }}
+            className="auto-dir text-sm text-secondary-foreground max-h-[300px] overflow-hidden text-ellipsis prose prose-sm max-w-none min-w-0 w-full dark:prose-invert prose-p:my-0 prose-headings:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-blockquote:my-1 prose-hr:my-2 prose-pre:my-1 [overflow-wrap:anywhere] [word-break:break-word] [&_*]:[overflow-wrap:anywhere] [&_*]:[word-break:break-word] pointer-events-none [&_a]:no-underline [&_a]:text-inherit [&_a]:cursor-default"
+            dangerouslySetInnerHTML={{
+              __html: markdownDisplay
+                ? renderNoteHtmlWithMarkdown(note.content)
+                : sanitizeNoteHtml(note.content),
+            }}
           />
         )}
         {note.tags.length > 0 && (

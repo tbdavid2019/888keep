@@ -42,7 +42,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({
     showSync = true,
 }) => {
     const { locale, tVault } = useVaultLocale();
-    const isMac = React.useMemo(isMacPlatform, []);
+    const isMac = React.useMemo(() => isMacPlatform(), []);
 
     const groups: { titleKey: VaultMessageKey; rows: ShortcutRow[] }[] = [
         {
@@ -50,6 +50,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({
             rows: [
                 { keys: ["/", "⌘K"], labelKey: "shortcuts.search" },
                 { keys: ["V"], labelKey: "shortcuts.toggleView" },
+                { keys: ["⌘⇧M"], labelKey: "shortcuts.toggleMarkdown" },
                 { keys: ["?"], labelKey: "shortcuts.help" },
                 { keys: ["Esc"], labelKey: "shortcuts.closeDialog" },
             ],

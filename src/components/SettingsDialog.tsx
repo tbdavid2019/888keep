@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useUrlDetectionEnabled } from "@/lib/url-detection-setting";
+import { useMarkdownDisplayEnabled } from "@/lib/markdown-display-setting";
 import { useVaultLocale } from "@/lib/vault-i18n";
 import { useTheme } from "@/context/theme-provider";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -34,6 +35,7 @@ import {
   Power,
   KeyRound,
   Link2,
+  FileCode2,
   Globe,
 } from "lucide-react";
 import SyncDialog from "./SyncDialog";
@@ -88,6 +90,7 @@ const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose, notes,
   const { theme, setTheme } = useTheme();
   const { tVault } = useVaultLocale();
   const [detectUrls, setDetectUrls] = useUrlDetectionEnabled();
+  const [markdownDisplay, setMarkdownDisplay] = useMarkdownDisplayEnabled();
   const [widgetTheme, setWidgetThemeState] = useState<WidgetTheme>(getWidgetTheme);
   const [isSyncDialogOpen, setIsSyncDialogOpen] = useState(false);
   const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(false);
@@ -415,6 +418,23 @@ const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose, notes,
                 id="detect-urls-switch"
                 checked={detectUrls}
                 onCheckedChange={setDetectUrls}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/50 px-3.5 py-3">
+              <div className="space-y-0.5 min-w-0">
+                <Label htmlFor="markdown-display-switch" className="text-sm font-medium cursor-pointer flex items-center gap-2">
+                  <FileCode2 className="h-4 w-4 text-foreground/85 shrink-0" aria-hidden="true" />
+                  <span>{tVault("settings.markdownDisplay")}</span>
+                </Label>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {tVault("settings.markdownDisplayDesc")}
+                </p>
+              </div>
+              <Switch
+                id="markdown-display-switch"
+                checked={markdownDisplay}
+                onCheckedChange={setMarkdownDisplay}
               />
             </div>
 

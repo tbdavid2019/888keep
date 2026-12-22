@@ -12,6 +12,8 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { findDetectedUrlsInText } from "@/lib/url-detect";
 import { getDetectUrlsEnabled } from "@/lib/url-detection-setting";
+import { findMarkdownInlineSpans } from "@/lib/note-markdown-display";
+import { getMarkdownDisplayEnabled } from "@/lib/markdown-display-setting";
 
 // Make Enter insert a line break (<br>) in plain paragraphs instead of creating
 // a new <p>, while letting headings, lists, blockquotes, and code blocks handle Enter normally.
@@ -49,7 +51,9 @@ export const LINK_OPTIONS = {
 } as const;
 
 export const AUTO_DETECT_URL_META = "autoDetectUrlChanged";
+export const MARKDOWN_DISPLAY_META = "markdownDisplayChanged";
 const autoDetectPluginKey = new PluginKey<DecorationSet>("autoDetectUrlLinks");
+const markdownDisplayPluginKey = new PluginKey<DecorationSet>("markdownDisplay");
 
 const buildUrlDecorations = (doc: PmNode): DecorationSet => {
   if (!getDetectUrlsEnabled()) return DecorationSet.empty;
@@ -106,6 +110,246 @@ export const AutoDetectUrlLinks = Extension.create({
   },
 });
 
+const MD_HEADING_RE = /^(#{1,6})\s+(.+)$/;
+const MD_HR_RE = /^(?:-\s*){3,}$|^(?:\*\s*){3,}$|^(?:_\s*){3,}$/;
+const MD_QUOTE_RE = /^>\s?(.*)$/;
+const MD_UL_RE = /^([-*]\s+)(.+)$/;
+const MD_OL_RE = /^(\d+\.\s+)(.+)$/;
+const MD_FENCE_RE = /^```/;
+
+interface PmTextRun {
+  textStart: number;
+  textEnd: number;
+  pmStart: number;
+  hasLinkOrCodeMark: boolean;
+}
+
+const mapOffsetToPm = (runs: PmTextRun[], offset: number): number | null => {
+  for (const run of runs) {
+    if (offset >= run.textStart && offset <= run.textEnd) {
+      return run.pmStart + (offset - run.textStart);
+    }
+  }
+  return null;
+};
+
+const addInlineDecor = (
+  decorations: Decoration[],
+  runs: PmTextRun[],
+  startOffset: number,
+  endOffset: number,
+  attrs: Record<string, string>,
+) => {
+  if (endOffset <= startOffset) return;
+  for (const run of runs) {
+    if (run.hasLinkOrCodeMark) continue;
+    const segStart = Math.max(startOffset, run.textStart);
+    const segEnd = Math.min(endOffset, run.textEnd);
+    if (segEnd > segStart) {
+      const from = run.pmStart + (segStart - run.textStart);
+      const to = run.pmStart + (segEnd - run.textStart);
+      decorations.push(Decoration.inline(from, to, attrs));
+    }
+  }
+};
+
+const buildMarkdownDecorations = (doc: PmNode): DecorationSet => {
+  if (!getMarkdownDisplayEnabled()) return DecorationSet.empty;
+
+  const decorations: Decoration[] = [];
+  let inCodeFence = false;
+
+  doc.forEach((blockNode, blockOffset) => {
+    if (blockNode.type.name !== "paragraph") {
+      inCodeFence = false;
+      return;
+    }
+
+    // Split paragraph children across <br> (hardBreak) into logical lines
+    interface LogicalLine {
+      text: string;
+      runs: PmTextRun[];
+    }
+    const lines: LogicalLine[] = [{ text: "", runs: [] }];
+    const contentBase = blockOffset + 1;
+
+    blockNode.forEach((child, childOffset) => {
+      if (child.type.name === "hardBreak") {
+        lines.push({ text: "", runs: [] });
+        return;
+      }
+      if (!child.isText || !child.text) return;
+      const cur = lines[lines.length - 1];
+      const textStart = cur.text.length;
+      cur.text += child.text;
+      cur.runs.push({
+        textStart,
+        textEnd: cur.text.length,
+        pmStart: contentBase + childOffset,
+        hasLinkOrCodeMark: child.marks.some(
+          (m) => m.type.name === "link" || m.type.name === "code",
+        ),
+      });
+    });
+
+    for (const line of lines) {
+      const lineText = line.text;
+      const trimmed = lineText.trim();
+
+      if (MD_FENCE_RE.test(trimmed)) {
+        inCodeFence = !inCodeFence;
+        addInlineDecor(decorations, line.runs, 0, lineText.length, {
+          class: "font-mono text-xs text-muted-foreground/75",
+        });
+        continue;
+      }
+
+      if (inCodeFence) {
+        addInlineDecor(decorations, line.runs, 0, lineText.length, {
+          class: "font-mono text-[0.92em] bg-muted/60 rounded px-1",
+        });
+        continue;
+      }
+
+      if (!lineText) continue;
+
+      if (MD_HR_RE.test(trimmed)) {
+        addInlineDecor(decorations, line.runs, 0, lineText.length, {
+          class: "text-muted-foreground/50 tracking-widest",
+        });
+        continue;
+      }
+
+      let contentStartOffset = 0;
+      const headingMatch = lineText.match(MD_HEADING_RE);
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        const markerEnd = headingMatch[1].length + 1;
+        addInlineDecor(decorations, line.runs, 0, markerEnd, {
+          class: "text-muted-foreground/50 font-mono",
+        });
+        const headingClass =
+          level === 1
+            ? "text-xl font-bold"
+            : level === 2
+              ? "text-lg font-bold"
+              : "text-base font-bold";
+        addInlineDecor(decorations, line.runs, markerEnd, lineText.length, {
+          class: headingClass,
+        });
+        contentStartOffset = markerEnd;
+      } else {
+        const quoteMatch = lineText.match(MD_QUOTE_RE);
+        if (quoteMatch) {
+          const markerEnd = lineText.startsWith("> ") ? 2 : 1;
+          addInlineDecor(decorations, line.runs, 0, markerEnd, {
+            class: "text-brand font-bold font-mono",
+          });
+          addInlineDecor(decorations, line.runs, markerEnd, lineText.length, {
+            class: "italic text-muted-foreground",
+          });
+          contentStartOffset = markerEnd;
+        } else {
+          const ulMatch = lineText.match(MD_UL_RE);
+          const olMatch = ulMatch ? null : lineText.match(MD_OL_RE);
+          const listMatch = ulMatch || olMatch;
+          if (listMatch) {
+            const markerEnd = listMatch[1].length;
+            addInlineDecor(decorations, line.runs, 0, markerEnd, {
+              class: "font-mono font-semibold text-brand",
+            });
+            contentStartOffset = markerEnd;
+          }
+        }
+      }
+
+      // Inline Markdown formatting inside the remaining text
+      const inlineSlice = lineText.slice(contentStartOffset);
+      for (const span of findMarkdownInlineSpans(inlineSlice)) {
+        const absStart = contentStartOffset + span.start;
+        const absEnd = contentStartOffset + span.end;
+        const absInnerStart = contentStartOffset + span.innerStart;
+        const absInnerEnd = contentStartOffset + span.innerEnd;
+
+        // Muted syntax delimiters before and after the content
+        addInlineDecor(decorations, line.runs, absStart, absInnerStart, {
+          class: "text-muted-foreground/50",
+        });
+        addInlineDecor(decorations, line.runs, absInnerEnd, absEnd, {
+          class: "text-muted-foreground/50",
+        });
+
+        switch (span.kind) {
+          case "code":
+            addInlineDecor(decorations, line.runs, absInnerStart, absInnerEnd, {
+              class: "font-mono text-[0.92em] bg-muted/70 rounded px-1 py-0.5",
+            });
+            break;
+          case "bold":
+            addInlineDecor(decorations, line.runs, absInnerStart, absInnerEnd, {
+              class: "font-bold",
+            });
+            break;
+          case "italic":
+            addInlineDecor(decorations, line.runs, absInnerStart, absInnerEnd, {
+              class: "italic",
+            });
+            break;
+          case "strike":
+            addInlineDecor(decorations, line.runs, absInnerStart, absInnerEnd, {
+              class: "line-through text-muted-foreground",
+            });
+            break;
+          case "link": {
+            const pmFrom = mapOffsetToPm(line.runs, absInnerStart);
+            const pmTo = mapOffsetToPm(line.runs, absInnerEnd);
+            if (pmFrom !== null && pmTo !== null && pmTo > pmFrom && span.href) {
+              addInlineDecor(decorations, line.runs, absInnerStart, absInnerEnd, {
+                class: "underline decoration-info/60 text-info hover:text-info/80 cursor-pointer",
+                "data-markdown-link": span.href,
+                role: "link",
+                title: span.href,
+              });
+            }
+            break;
+          }
+        }
+      }
+    }
+  });
+
+  return decorations.length > 0 ? DecorationSet.create(doc, decorations) : DecorationSet.empty;
+};
+
+/**
+ * Display-only Markdown styling (ProseMirror Decorations) for NoteEditor & InlineNoteCreator.
+ * Never mutates note HTML or marks untouched notes dirty on open.
+ */
+export const MarkdownDisplayLinks = Extension.create({
+  name: "markdownDisplay",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DecorationSet>({
+        key: markdownDisplayPluginKey,
+        state: {
+          init: (_config, state) => buildMarkdownDecorations(state.doc),
+          apply: (tr, oldSet, _oldState, newState) => {
+            if (tr.docChanged || tr.getMeta(MARKDOWN_DISPLAY_META) !== undefined) {
+              return buildMarkdownDecorations(newState.doc);
+            }
+            return oldSet;
+          },
+        },
+        props: {
+          decorations(state) {
+            return markdownDisplayPluginKey.getState(state) ?? DecorationSet.empty;
+          },
+        },
+      }),
+    ];
+  },
+});
+
 // For both editors' editorProps.handleClick, which runs before the Link
 // extension's own click handler. That handler passes the link straight to
 // window.open, which throws on an address that isn't a valid URL, such as the
@@ -140,11 +384,16 @@ export const handleEditorLinkClick = (
 ): boolean => {
   if (handleInvalidLinkClick(view, pos, event)) return true;
 
-  if (!getDetectUrlsEnabled()) return false;
   if (typeof event.button === "number" && event.button !== 0) return false;
 
-  const detected = (event.target as Element | null)?.closest<HTMLElement>("[data-detected-url]");
-  const raw = detected?.getAttribute("data-detected-url");
+  const targetEl = event.target as Element | null;
+  const mdLink = getMarkdownDisplayEnabled()
+    ? targetEl?.closest<HTMLElement>("[data-markdown-link]")?.getAttribute("data-markdown-link")
+    : null;
+  const detectedUrl = getDetectUrlsEnabled()
+    ? targetEl?.closest<HTMLElement>("[data-detected-url]")?.getAttribute("data-detected-url")
+    : null;
+  const raw = mdLink || detectedUrl;
   if (!raw) return false;
 
   try {
