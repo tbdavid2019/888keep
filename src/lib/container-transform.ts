@@ -17,10 +17,10 @@
  */
 
 /** Keep in sync with the delay in NoteEditor's morph fade-in class. */
-export const MORPH_MS = 350;
-const FADE_MS = 150;
-const CLOSE_FADE_MS = 100;
-// M3 emphasized easing, as a single cubic curve.
+export const MORPH_MS = 150;
+const FADE_MS = 70;
+const CLOSE_FADE_MS = 45;
+// Snappy M3 emphasized decelerate curve.
 const EASING = "cubic-bezier(0.2, 0, 0, 1)";
 const HIDE_ID = "container-transform-hide";
 
@@ -44,7 +44,6 @@ export class NoteContainerTransform {
     if (!card) return false;
     this.noteId = noteId;
     this.from = surface(card);
-    this.ghost = makeGhost(this.from);
     return true;
   }
 
@@ -55,9 +54,8 @@ export class NoteContainerTransform {
    * before the first paint -- and then a few frames later as a fallback.
    */
   playOpen(attempt = 0) {
-    const ghost = this.ghost;
     const from = this.from;
-    if (!ghost || !from || !this.noteId) return;
+    if (!from || !this.noteId) return;
     const dialog = document.querySelector<HTMLElement>(".note-editor-dialog");
     if (!dialog) {
       if (attempt < 2) queueMicrotask(() => this.playOpen(attempt + 1));
@@ -67,28 +65,20 @@ export class NoteContainerTransform {
     }
     this.from = null;
     const to = surface(dialog);
+    const ghost = makeGhost(to, "0");
+    this.ghost = ghost;
 
     hideCard(this.noteId);
     const grow = ghost.animate(
       [
-        { ...geometry(from), opacity: 0 },
-        { opacity: 1, offset: 0.2 },
-        { ...geometry(to), opacity: 1 },
+        { transform: relativeTransform(from.rect, to.rect), opacity: 0.75 },
+        { transform: "translate3d(0, 0, 0) scale(1, 1)", opacity: 1 },
       ],
       { duration: MORPH_MS, easing: EASING, fill: "forwards" }
     );
     whenDone(grow, MORPH_MS, () => {
       if (this.ghost !== ghost) return;
-      // Hold the opaque ghost at 100% while the dialog finishes fading in
-      // above it (z-[52] over ghost z-51), then dissolve cleanly.
-      const settle = ghost.animate(
-        [{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }],
-        { duration: FADE_MS + 60, fill: "forwards" }
-      );
-      whenDone(settle, FADE_MS + 60, () => {
-        ghost.remove();
-        if (this.ghost === ghost) this.ghost = null;
-      });
+      this.fadeOutGhost(ghost, FADE_MS);
     });
   }
 
@@ -114,7 +104,7 @@ export class NoteContainerTransform {
 
     const from = surface(dialog);
     // Start fully opaque behind the dialog (z-51 < dialog z-[52]) so fading the
-    // dialog content out over 100ms never exposes the scrim underneath.
+    // dialog content out over CLOSE_FADE_MS never exposes the scrim underneath.
     const ghost = makeGhost(from, "1");
     this.ghost = ghost;
 
@@ -132,7 +122,10 @@ export class NoteContainerTransform {
       }
       const to = surface(card, true);
       const shrink = ghost.animate(
-        [{ ...geometry(from), opacity: 1 }, { ...geometry(to), opacity: 1 }],
+        [
+          { transform: "translate3d(0, 0, 0) scale(1, 1)", opacity: 1 },
+          { transform: relativeTransform(to.rect, from.rect), opacity: 0.8 },
+        ],
         { duration: MORPH_MS, easing: EASING, fill: "forwards" }
       );
       whenDone(shrink, MORPH_MS, () => {
@@ -212,15 +205,12 @@ function surface(el: HTMLElement, ignoreMotion = false): Surface {
   return { rect, background: style.backgroundColor, radius: style.borderTopLeftRadius };
 }
 
-function geometry(s: Surface): Keyframe {
-  return {
-    left: `${s.rect.left}px`,
-    top: `${s.rect.top}px`,
-    width: `${s.rect.width}px`,
-    height: `${s.rect.height}px`,
-    borderRadius: s.radius,
-    backgroundColor: s.background,
-  };
+function relativeTransform(target: DOMRect, base: DOMRect): string {
+  const dx = target.left - base.left;
+  const dy = target.top - base.top;
+  const sx = Math.max(0.05, target.width / Math.max(1, base.width));
+  const sy = Math.max(0.05, target.height / Math.max(1, base.height));
+  return `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
 }
 
 function makeGhost(s: Surface, initialOpacity = "0"): HTMLDivElement {
@@ -232,6 +222,8 @@ function makeGhost(s: Surface, initialOpacity = "0"): HTMLDivElement {
     top: `${s.rect.top}px`,
     width: `${s.rect.width}px`,
     height: `${s.rect.height}px`,
+    transformOrigin: "0 0",
+    willChange: "transform, opacity",
     borderRadius: s.radius,
     backgroundColor: s.background,
     boxShadow: "var(--elevation-3)",

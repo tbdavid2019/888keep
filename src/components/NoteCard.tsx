@@ -15,7 +15,7 @@ import useLongPress from "@/hooks/use-long-press";
 import { useSkipOffscreen } from "@/hooks/use-skip-offscreen";
 import { isSameNote } from "@/lib/note-equality";
 import type { DraggableAttributes, DraggableSyntheticListeners } from "@dnd-kit/core";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { getImageSrc } from "@/lib/image-storage";
 import { sanitizeNoteHtml } from "@/lib/note-html-sanitizer";
 import { renderNoteHtmlWithMarkdown } from "@/lib/note-markdown-display";
@@ -112,14 +112,19 @@ const NoteCard: React.FC<NoteCardProps> = ({
 
   // Determine view mode based on content
   const isList = isChecklist(note.content);
-  // Parse and split content for display
-  const parsedItems = isList ? parseChecklist(note.content).items : null;
-  // Same grouping as the editor: ticked items at the bottom in stored order,
-  // with a greyed parent above sub-items whose parent is in the other section.
-  const display: ReturnType<typeof groupChecklistForDisplay> = parsedItems
-    ? groupChecklistForDisplay(parsedItems)
-    : { unchecked: [], checked: [] };
-  const checkedItemCount = display.checked.filter(row => row.kind === 'item').length;
+  const { parsedItems, display, checkedItemCount } = useMemo(() => {
+    if (!isList) {
+      return {
+        parsedItems: null,
+        display: { unchecked: [], checked: [] } as ReturnType<typeof groupChecklistForDisplay>,
+        checkedItemCount: 0,
+      };
+    }
+    const items = parseChecklist(note.content).items;
+    const grouped = groupChecklistForDisplay(items);
+    const checkedCount = grouped.checked.filter((row) => row.kind === "item").length;
+    return { parsedItems: items, display: grouped, checkedItemCount: checkedCount };
+  }, [isList, note.content]);
 
   // Limit total visible items to 8
   const maxItems = 8;
@@ -129,6 +134,12 @@ const NoteCard: React.FC<NoteCardProps> = ({
 
   const [showCompleted, setShowCompleted] = useState(true);
   const [markdownDisplay] = useMarkdownDisplayEnabled();
+  const renderedHtml = useMemo(() => {
+    if (isList) return "";
+    return markdownDisplay
+      ? renderNoteHtmlWithMarkdown(note.content)
+      : sanitizeNoteHtml(note.content);
+  }, [isList, markdownDisplay, note.content]);
 
   const [bannerSrc, setBannerSrc] = useState<string | null>(null);
 
@@ -148,10 +159,16 @@ const NoteCard: React.FC<NoteCardProps> = ({
 
   // The card is a button (open, or move with the keyboard); name it by its
   // title, or the start of its text when it has none.
-  const accessibleName = note.title.trim()
-    ? note.title
-    : ((parsedItems ? parsedItems.map((item) => item.content).join(", ") : htmlToPlainText(note.content))
-        .replace(/\s+/g, " ").trim().slice(0, 80) || t("Empty note"));
+  const accessibleName = useMemo(
+    () =>
+      note.title.trim()
+        ? note.title
+        : ((parsedItems ? parsedItems.map((item) => item.content).join(", ") : htmlToPlainText(note.content))
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 80) || t("Empty note")),
+    [note.title, note.content, parsedItems],
+  );
 
   // Mouse and touch go to both the long-press (select) and dnd-kit (drag);
   // Index decides which one the gesture was. Enter opens the note; Space is
@@ -352,11 +369,7 @@ const NoteCard: React.FC<NoteCardProps> = ({
         })() : (
           <div
             className="auto-dir text-sm text-secondary-foreground max-h-[300px] overflow-hidden text-ellipsis prose prose-sm max-w-none min-w-0 w-full dark:prose-invert prose-p:my-0 prose-headings:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-blockquote:my-1 prose-hr:my-2 prose-pre:my-1 [overflow-wrap:anywhere] [word-break:break-word] [&_*]:[overflow-wrap:anywhere] [&_*]:[word-break:break-word] pointer-events-none [&_a]:no-underline [&_a]:text-inherit [&_a]:cursor-default"
-            dangerouslySetInnerHTML={{
-              __html: markdownDisplay
-                ? renderNoteHtmlWithMarkdown(note.content)
-                : sanitizeNoteHtml(note.content),
-            }}
+            dangerouslySetInnerHTML={{ __html: renderedHtml }}
           />
         )}
         {note.tags.length > 0 && (

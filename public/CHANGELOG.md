@@ -10,6 +10,11 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 ### English
 
 #### Added & Improved
+- **Snappy Note Open/Close & Zero-Stutter Card Grid Performance (`container-transform.ts`, `Index.tsx`, `use-note-reorder.ts`, `NoteEditor.tsx`, `NoteCard.tsx`)**:
+  - Replaced CPU layout-thrashing `left`/`top`/`width`/`height` keyframes in `NoteContainerTransform` (`src/lib/container-transform.ts` + `src/globals.css`) with pure GPU-composited `transform: translate3d(...) scale(...)` + `opacity`, and tightened open/close timings (`350ms`→`150ms`, close total `600ms`→`~195ms`, dialog overlay exit `200ms`→`100ms`).
+  - Restored `React.memo` effectiveness on all `SortableNoteCard`s by stabilizing `onSelect` / `onDrop` passed to `useNoteReorder` and memoizing `SortableContext` `items` arrays in `src/pages/Index.tsx` (previously an inline `onSelect` broke memoization and re-rendered every mounted card on every editor open/close).
+  - Switched `@dnd-kit` droppable measuring in `src/hooks/use-note-reorder.ts` from always-on `MeasuringStrategy.Always` to `BeforeDragging` when idle (`Always` only while actively dragging), eliminating idle full-grid layout reflows.
+  - Wrapped `NoteEditor` in `React.memo`, stabilized its callbacks and `focusTarget` in `Index.tsx`, deferred label-state calculation until `isLabelsOpen`, and memoized checklist/HTML rendering in `NoteCard`.
 - **Google Keep–Aligned Note Editor Layout & Bottom Toolbar (`NoteEditor.tsx`)**:
   - Aligned the note dialog layout and bottom toolbar button order directly with Google Keep muscle memory:
     - Removed the heavy desktop top bar divider and placed **Pin (`📌`)** cleanly inline to the right of the note title (keeping a compact `←` + `📌` bar on mobile).
@@ -41,6 +46,11 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 ### 繁體中文
 
 #### 新增與優化（Added & Improved）
+- **大幅優化開啟／關閉筆記與卡片列表前端流暢度（`container-transform.ts`、`Index.tsx`、`use-note-reorder.ts`、`NoteEditor.tsx`、`NoteCard.tsx`）**：
+  - 將 `NoteContainerTransform`（`src/lib/container-transform.ts` 與 `src/globals.css`）原本每幀觸發主執行緒重排的 `left`/`top`/`width`/`height` 動畫改為純 GPU 合成的 `transform: translate3d(...) scale(...)` ＋ `opacity`，並將開關動畫大幅提速（總關閉耗時由 `600ms` 降至約 `195ms`，遮罩離場由 `200ms` 降至 `100ms`）。
+  - 修復 `src/pages/Index.tsx` 傳給 `useNoteReorder` 的行內函式導致全部 `SortableNoteCard` 之 `React.memo` 失效的問題，並將 `SortableContext` 的 `items` 與可見清單記憶化，開關筆記不再觸發背景數十至數百張卡片全部重繪。
+  - 將 `src/hooks/use-note-reorder.ts` 之 `@dnd-kit` 測量策略由常駐 `MeasuringStrategy.Always` 改為待機 `BeforeDragging`（僅拖曳時切為 `Always`），避免平時開關視窗對所有卡片強制執行 `getBoundingClientRect()` 重排。
+  - 將 `NoteEditor` 加上 `React.memo`、穩定傳入 callback 與 `focusTarget`、僅於開啟標籤視窗時計算標籤狀態，並於 `NoteCard` 記憶化清單與 HTML 轉換結果。
 - **全面對齊 Google Keep 筆記視窗與底部工具列順序（`NoteEditor.tsx`）**：
   - 依 Google Keep 肌肉記憶重整整個筆記編輯視窗與底部工具列配置：
     - 桌面版移除上方分隔頂欄，將 **釘選（`📌`）** 移至標題列右上角對齊（手機版保留簡潔 `←` ＋ `📌` 頂欄）；點擊標題或下方標籤皆更貼近原生體感。

@@ -61,11 +61,11 @@
   }
 
   .note-editor-dialog[data-morph="true"][data-state="open"] {
-    animation: md3-fade-in 150ms linear 350ms both;
+    animation: md3-fade-in 110ms ease-out 75ms both;
   }
 
   .note-editor-dialog[data-morph="true"][data-state="closed"] {
-    animation: md3-fade-out 100ms linear both;
+    animation: md3-fade-out 55ms ease-in both;
   }
 
   .animate-note-exit {

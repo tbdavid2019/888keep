@@ -1440,6 +1440,18 @@ const Index = () => {
   useEffect(() => { selectedIdsRef.current = selectedNoteIds; }, [selectedNoteIds]);
   const isNoteSelected = useCallback((id: string) => selectedIdsRef.current.has(id), []);
 
+  const handleSelectNote = useCallback((id: string, selected: boolean) => {
+    setSelectedNoteIds((prev) => {
+      const next = new Set(prev);
+      if (selected) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+
   const handleReorderDrop = (visibleIds: string[], movedId: string) => {
     // The order on screen, with the move, becomes the custom order. In Custom
     // mode that rewrites only the moved note; from Recent or Alphabetical it
@@ -1462,12 +1474,17 @@ const Index = () => {
     }));
     for (const note of moved) void saveNote(note);
   };
+  const handleReorderDropRef = useRef(handleReorderDrop);
+  useEffect(() => { handleReorderDropRef.current = handleReorderDrop; });
+  const stableReorderDrop = useCallback((visibleIds: string[], movedId: string) => {
+    handleReorderDropRef.current(visibleIds, movedId);
+  }, []);
 
   const reorder = useNoteReorder({
     getNote,
     isSelected: isNoteSelected,
-    onSelect: (id, selected) => handleSelectNote(id, selected),
-    onDrop: handleReorderDrop,
+    onSelect: handleSelectNote,
+    onDrop: stableReorderDrop,
   });
   const pinnedOrdered = reorder.orderFor("pinned", pinnedNotes);
   const otherOrdered = reorder.orderFor("others", otherNotes);
@@ -1483,11 +1500,21 @@ const Index = () => {
   });
   const effectiveLimit = visibleBatch.key === filterKey ? visibleBatch.limit : VISIBLE_BATCH_SIZE;
 
-  const pinnedVisible = showPinnedSections ? pinnedOrdered.slice(0, effectiveLimit) : [];
-  const otherVisible = showPinnedSections
-    ? otherOrdered.slice(0, Math.max(0, effectiveLimit - pinnedVisible.length))
-    : [];
-  const allVisible = !showPinnedSections ? allOrdered.slice(0, effectiveLimit) : [];
+  const pinnedVisible = useMemo(
+    () => (showPinnedSections ? pinnedOrdered.slice(0, effectiveLimit) : []),
+    [showPinnedSections, pinnedOrdered, effectiveLimit],
+  );
+  const otherVisible = useMemo(
+    () => (showPinnedSections ? otherOrdered.slice(0, Math.max(0, effectiveLimit - pinnedVisible.length)) : []),
+    [showPinnedSections, otherOrdered, effectiveLimit, pinnedVisible.length],
+  );
+  const allVisible = useMemo(
+    () => (!showPinnedSections ? allOrdered.slice(0, effectiveLimit) : []),
+    [showPinnedSections, allOrdered, effectiveLimit],
+  );
+  const pinnedItemIds = useMemo(() => pinnedVisible.map((n) => n.id), [pinnedVisible]);
+  const otherItemIds = useMemo(() => otherVisible.map((n) => n.id), [otherVisible]);
+  const allItemIds = useMemo(() => allVisible.map((n) => n.id), [allVisible]);
   const renderedCount = showPinnedSections
     ? pinnedVisible.length + otherVisible.length
     : allVisible.length;
@@ -1662,18 +1689,6 @@ const Index = () => {
   }, [shareSignal, isLoading]);
 
   // Selection Handlers
-  const handleSelectNote = (id: string, selected: boolean) => {
-    setSelectedNoteIds((prev) => {
-      const next = new Set(prev);
-      if (selected) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  };
-
   const cardHandlersRef = useRef({
     onEdit: handleEditNote,
     onPinToggle: handlePinToggle,
@@ -1682,6 +1697,8 @@ const Index = () => {
     onRestore: handleRestoreNote,
     onToggleListItem: handleToggleListItem,
     onSelect: handleSelectNote,
+    onEditorClose: handleEditorClose,
+    onEditorSave: handleSaveNote,
   });
   useEffect(() => {
     cardHandlersRef.current = {
@@ -1692,6 +1709,8 @@ const Index = () => {
       onRestore: handleRestoreNote,
       onToggleListItem: handleToggleListItem,
       onSelect: handleSelectNote,
+      onEditorClose: handleEditorClose,
+      onEditorSave: handleSaveNote,
     };
   });
   const stableCardHandlers = useMemo(() => ({
@@ -1702,7 +1721,15 @@ const Index = () => {
     onRestore: (id: string) => { void cardHandlersRef.current.onRestore(id); },
     onToggleListItem: (noteId: string, itemId: string) => { void cardHandlersRef.current.onToggleListItem(noteId, itemId); },
     onSelect: (id: string, selected: boolean) => cardHandlersRef.current.onSelect(id, selected),
+    onEditorClose: () => { void cardHandlersRef.current.onEditorClose(); },
+    onEditorSave: (note: Note) => cardHandlersRef.current.onEditorSave(note),
   }), []);
+  const editorFocusTarget = useMemo(
+    () => (localStorage.getItem("default-typing-area") as "title" | "body") || "body",
+    // Re-read only when the editor opens so Settings changes take effect without hitting localStorage every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isEditorOpen],
+  );
 
   const handleClearSelection = () => {
     setSelectedNoteIds(new Set());
@@ -2389,7 +2416,7 @@ const Index = () => {
                     columnGap: isMobile ? "0.5rem" : "1rem",
                   } : undefined}
                 >
-                  <SortableContext items={pinnedVisible.map((n) => n.id)} strategy={noSortingTransforms}>
+                  <SortableContext items={pinnedItemIds} strategy={noSortingTransforms}>
                   {pinnedVisible.map((note) => (
                     <SortableNoteCard
                       key={note.id}
@@ -2430,7 +2457,7 @@ const Index = () => {
                     columnGap: isMobile ? "0.5rem" : "1rem",
                   } : undefined}
                 >
-                  <SortableContext items={otherVisible.map((n) => n.id)} strategy={noSortingTransforms}>
+                  <SortableContext items={otherItemIds} strategy={noSortingTransforms}>
                   {otherVisible.map((note) => (
                     <SortableNoteCard
                       key={note.id}
@@ -2468,7 +2495,7 @@ const Index = () => {
               columnGap: isMobile ? "0.5rem" : "1rem",
             } : undefined}
           >
-            <SortableContext items={allVisible.map((n) => n.id)} strategy={noSortingTransforms}>
+            <SortableContext items={allItemIds} strategy={noSortingTransforms}>
             {!isLoading && allVisible.map((note) => (
               <SortableNoteCard
                 key={note.id}
@@ -2536,14 +2563,14 @@ const Index = () => {
         isOpen={isEditorOpen}
         morph={editorMorph}
         requestCloseRef={noteEditorCloseRef}
-        onClose={() => { void handleEditorClose(); }}
-        onSave={handleSaveNote}
-        onDelete={handleDeleteNote}
+        onClose={stableCardHandlers.onEditorClose}
+        onSave={stableCardHandlers.onEditorSave}
+        onDelete={stableCardHandlers.onDelete}
         initialNote={editingNote}
         reloadedNotes={reloadedNotes}
         availableTags={uniqueTags}
         autoFocus={shouldAutoFocus}
-        focusTarget={(localStorage.getItem("default-typing-area") as "title" | "body") || "body"}
+        focusTarget={editorFocusTarget}
       />
       </Suspense>
       )}

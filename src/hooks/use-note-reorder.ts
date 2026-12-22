@@ -179,13 +179,23 @@ export function useNoteReorder({ getNote, isSelected, onSelect, onDrop }: Option
         return { announcements, screenReaderInstructions };
     }, [getNote]);
 
+    const measuring = useMemo(
+        () => ({
+            droppable: {
+                // Only re-measure all droppables continuously during an active drag;
+                // idle MeasuringStrategy.Always forces layout reflows across every card on unrelated DOM updates.
+                strategy: drag ? MeasuringStrategy.Always : MeasuringStrategy.BeforeDragging,
+            },
+        }),
+        [drag],
+    );
+
     return {
         /** Props for <DndContext>. */
         contextProps: {
             sensors,
             collisionDetection: noteCollision,
-            // Cards move under the pointer mid-drag; keep their rects current.
-            measuring: { droppable: { strategy: MeasuringStrategy.Always } },
+            measuring,
             accessibility,
             onDragStart,
             onDragMove,

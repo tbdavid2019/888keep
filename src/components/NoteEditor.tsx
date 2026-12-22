@@ -1,5 +1,5 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { t } from "@/i18n";
 import { cn, safeRandomUUID } from "@/lib/utils";
@@ -915,18 +915,22 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
         }
     };
 
-    // Calculate tag states for NoteLabels
-    const currentTagList = tags.split(",").map((tag) => tag.trim()).filter(Boolean);
-    const tagStates: Record<string, boolean> = {};
-    availableTags.forEach(tag => {
-        tagStates[tag] = currentTagList.includes(tag);
-    });
-    // Also include any new tags not in available list but present in note?
-    currentTagList.forEach(tag => {
-        if (!tagStates[tag]) tagStates[tag] = true;
-    });
-    // Merge unique tags for display
-    const distplayTags = Array.from(new Set([...availableTags, ...currentTagList])).sort();
+    // Calculate tag states for NoteLabels only when the labels picker is open
+    const { tagStates, distplayTags } = useMemo(() => {
+        if (!isLabelsOpen) {
+            return { tagStates: {} as Record<string, boolean>, distplayTags: [] as string[] };
+        }
+        const currentTagList = tags.split(",").map((tag) => tag.trim()).filter(Boolean);
+        const states: Record<string, boolean> = {};
+        availableTags.forEach((tag) => {
+            states[tag] = currentTagList.includes(tag);
+        });
+        currentTagList.forEach((tag) => {
+            if (!states[tag]) states[tag] = true;
+        });
+        const merged = Array.from(new Set([...availableTags, ...currentTagList])).sort();
+        return { tagStates: states, distplayTags: merged };
+    }, [isLabelsOpen, tags, availableTags]);
 
     const handleExport = async () => {
         // English on purpose: the file name is part of the export, not the UI.
@@ -1156,6 +1160,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
             <Dialog open={isOpen} onOpenChange={(open) => !open && handleCloseEditor()}>
                 <DialogContent
                     data-morph={morph ? "true" : undefined}
+                    overlayClassName="data-[state=open]:duration-150 data-[state=closed]:duration-100"
                     className={cn(
                         "note-editor-dialog z-[52] overflow-hidden",
                         isNoteTinted(color) && "note-tinted",
@@ -1163,7 +1168,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                         // Avoid tailwindcss-animate slide/zoom conflicts when container-transform morph is active.
                         morph
                             ? "data-[state=open]:animate-none data-[state=closed]:animate-none"
-                            : "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 origin-center data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95 data-[state=open]:slide-in-from-top-[50%] data-[state=closed]:slide-out-to-top-[50%] data-[state=open]:duration-md3-medium2 data-[state=closed]:duration-md3-short4 data-[state=open]:ease-md3-decelerate data-[state=closed]:ease-md3-accelerate",
+                            : "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 origin-center data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95 data-[state=open]:slide-in-from-top-[50%] data-[state=closed]:slide-out-to-top-[50%] data-[state=open]:duration-150 data-[state=closed]:duration-100 data-[state=open]:ease-md3-decelerate data-[state=closed]:ease-md3-accelerate",
                     )}
                     style={{
                         ...(isMobile ? {
@@ -1780,4 +1785,4 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     );
 };
 
-export default NoteEditor;
+export default React.memo(NoteEditor);
