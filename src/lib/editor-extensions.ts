@@ -13,12 +13,19 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { findDetectedUrlsInText } from "@/lib/url-detect";
 import { getDetectUrlsEnabled } from "@/lib/url-detection-setting";
 
-// Make Enter insert a line break (<br>) instead of a new paragraph
+// Make Enter insert a line break (<br>) in plain paragraphs instead of creating
+// a new <p>, while letting headings, lists, blockquotes, and code blocks handle Enter normally.
 export const HardBreakOnEnter = Extension.create({
   name: "hardBreakOnEnter",
   addKeyboardShortcuts() {
     return {
-      Enter: () => this.editor.commands.setHardBreak(),
+      Enter: () => {
+        const { $from } = this.editor.state.selection;
+        if ($from.parent.type.name !== "paragraph" || $from.depth !== 1) {
+          return false;
+        }
+        return this.editor.commands.setHardBreak();
+      },
     };
   },
 });

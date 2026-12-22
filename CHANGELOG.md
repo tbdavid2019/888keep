@@ -10,6 +10,9 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 ### English
 
 #### Fixed & Improved
+- **Fixed Enter Line-Break & Paragraph Spacing Consistency (Google Keep Parity)**:
+  - Added `prose-p:my-0` (and tight heading/list spacing) to `NoteEditor.tsx` and `InlineNoteCreator.tsx` to match `NoteCard.tsx`, eliminating the `1.25em` blank-line gap between pasted/imported `<p>` blocks while keeping intentional empty `<p></p>` lines visible on cards via `.prose:not(.ProseMirror) p:empty::before`.
+  - Scoped `HardBreakOnEnter` (`src/lib/editor-extensions.ts`) to top-level plain paragraphs (`depth === 1`) so `Enter` inside bullet lists, numbered lists, headings, blockquotes, and code blocks behaves naturally.
 - **Fixed Persistent `HTTP 412` Sync Loops on Cloudflare Compression (`W/` Weak ETag)**:
   - Fixed a root cause in `worker/vault.js` and `src/lib/cf-vault.ts` where Cloudflare's edge compression (`br`/`gzip` on `application/json`) weakened strong R2 `ETag` headers into `W/"..."` on `GET` responses, causing subsequent `PUT`/`DELETE` requests sending `If-Match: W/"..."` to fail R2's strong precondition check with `412 Precondition Failed` (`"The notes file changed on the server during sync"`) across edits, deletions, AI tagging, and space switches.
   - Normalized `If-Match` to strong ETags in `worker/vault.js` and emitted `X-Vault-Etag` (consumed by `src/lib/cf-vault.ts`), with a regression test in `src/lib/cf-vault-etag.test.ts`.
@@ -26,6 +29,9 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 ### 繁體中文
 
 #### 修復與優化（Fixed & Improved）
+- **修復編輯器 Enter 換行與段落間距不一致問題（對齊 Google Keep 體驗）**：
+  - 於 `NoteEditor.tsx` 與 `InlineNoteCreator.tsx` 補齊與 `NoteCard.tsx` 一致的 `prose-p:my-0`（以及標題／清單緊湊間距），消除貼上、匯入或清單轉文字之 `<p>` 段落與 `<br>` 換行之間出現 `1.25em` 莫名空行的落差，並於 `src/globals.css` 確保空白 `<p></p>` 在筆記卡片上維持單行高度。
+  - 將 `HardBreakOnEnter`（`src/lib/editor-extensions.ts`）限定於頂層純文字段落（`depth === 1`），讓項目符號清單、編號清單、標題、引言與程式碼區塊內的 `Enter` 行為恢復正常。
 - **修復 Cloudflare 邊緣壓縮弱化 ETag（`W/"..."`）導致的 `412` 同步卡死與空間切換阻擋問題**：
   - 根除 `worker/vault.js` 與 `src/lib/cf-vault.ts` 之條件寫入缺陷：Cloudflare 邊緣節點對 `application/json` 啟用 `br`/`gzip` 壓縮時會把 R2 強驗證碼 `ETag` 轉為弱驗證碼 `W/"..."`，導致後續 `PUT`/`DELETE` 帶入 `If-Match: W/"..."` 時全數被 R2 強比對拒絕並拋出 `412`（`The notes file changed on the server during sync`），使刪除、AI 標籤與切換個人／家庭空間同步失敗。
   - 於 `worker/vault.js` 將 `If-Match` 正規化為強 ETag、於回應附上不被邊緣壓縮改寫的 `X-Vault-Etag`（`src/lib/cf-vault.ts` 優先讀取），並補上 `src/lib/cf-vault-etag.test.ts` 單元測試驗證。

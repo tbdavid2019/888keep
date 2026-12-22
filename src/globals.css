@@ -374,6 +374,13 @@
     pointer-events: none;
   }
 
+  /* Keep intentional blank paragraphs (<p></p> from pasted/imported text)
+     at 1 line-height on note cards where prose-p:my-0 zeroes paragraph margins. */
+  .prose:not(.ProseMirror) p:empty::before {
+    content: "\00a0";
+    display: inline-block;
+  }
+
   /* Accessibility: respect the OS-level reduced motion preference.
      Uses 0.01ms (not 0s) so transitionend/animationend events still fire,
      which prevents dialog and toast unmount logic from breaking. */
