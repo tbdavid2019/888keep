@@ -46,7 +46,7 @@ import { generateBatchNoteHashtags, generateTagTaxonomy } from "@/lib/ai-client"
 import { suggestLocalTags } from "@/lib/local-auto-tag";
 import { useVaultLocale } from "@/lib/vault-i18n";
 import { cn } from "@/lib/utils";
-import { showSuccess } from "@/utils/toast";
+import { showError, showSuccess } from "@/utils/toast";
 
 type BatchScope = "selected" | "untagged" | "all";
 
@@ -66,6 +66,7 @@ interface BatchAiTagDialogProps {
   existingTags: string[];
   onApplyNoteTags: (updates: { noteId: string; tags: string[] }[]) => Promise<void>;
   onClearAllTags?: () => Promise<void>;
+  onSyncNow?: () => Promise<boolean>;
   onComplete?: () => void;
 }
 
@@ -118,6 +119,7 @@ const BatchAiTagSession: React.FC<{
   existingTags: string[];
   onApplyNoteTags: (updates: { noteId: string; tags: string[] }[]) => Promise<void>;
   onClearAllTags?: () => Promise<void>;
+  onSyncNow?: () => Promise<boolean>;
   onComplete?: () => void;
 }> = ({
   onClose,
@@ -127,6 +129,7 @@ const BatchAiTagSession: React.FC<{
   existingTags,
   onApplyNoteTags,
   onClearAllTags,
+  onSyncNow,
   onComplete,
 }) => {
   const { locale, tVault } = useVaultLocale();
@@ -164,6 +167,7 @@ const BatchAiTagSession: React.FC<{
   const [isRunning, setIsRunning] = useState(false);
   const [isLocalRunning, setIsLocalRunning] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -180,7 +184,28 @@ const BatchAiTagSession: React.FC<{
   const cancelRef = useRef(false);
   const step1SectionRef = useRef<HTMLDivElement | null>(null);
   const [pendingAutoConfirm, setPendingAutoConfirm] = useState(false);
-  const busy = isRunning || isLocalRunning || isSuggesting || isClearing;
+  const busy = isRunning || isLocalRunning || isSuggesting || isClearing || isSyncingCloud;
+
+  const syncCloudAfterBatch = async (): Promise<boolean> => {
+    if (!onSyncNow) return true;
+    setIsSyncingCloud(true);
+    try {
+      const ok = await onSyncNow();
+      if (ok) {
+        showSuccess(tVault("batchTag.syncedCloud"));
+      } else {
+        setError((prev) => prev ?? tVault("batchTag.syncCloudFailed"));
+        showError(tVault("batchTag.syncCloudFailed"));
+      }
+      return ok;
+    } catch {
+      setError((prev) => prev ?? tVault("batchTag.syncCloudFailed"));
+      showError(tVault("batchTag.syncCloudFailed"));
+      return false;
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
 
   const activeTargets = useMemo(() => {
     if (scope === "selected") return selectedTargets;
@@ -295,6 +320,7 @@ const BatchAiTagSession: React.FC<{
       const msg = tVault("batchTag.clearAllDone");
       setNotice(msg);
       showSuccess(msg);
+      await syncCloudAfterBatch();
     } catch {
       setError(tVault("batchTag.clearAllFailed"));
     } finally {
@@ -349,6 +375,7 @@ const BatchAiTagSession: React.FC<{
       const msg = tVault("batchTag.localDone", { tagged: updates.length, remaining });
       setNotice(msg);
       showSuccess(msg);
+      await syncCloudAfterBatch();
     } catch {
       setError(tVault("batchTag.saveFailed"));
     } finally {
@@ -511,6 +538,9 @@ const BatchAiTagSession: React.FC<{
         }
       }
     } finally {
+      if (tagged > 0 && onSyncNow) {
+        setIsSyncingCloud(true);
+      }
       setIsRunning(false);
       setIsStopping(false);
       const incomplete = Math.max(0, total - done) + failed;
@@ -523,6 +553,9 @@ const BatchAiTagSession: React.FC<{
         } else if (incomplete > 0) {
           showSuccess(tVault("batchTag.partialDone", { tagged, failed: incomplete }));
         }
+      }
+      if (tagged > 0) {
+        await syncCloudAfterBatch();
       }
     }
   };
@@ -916,6 +949,13 @@ const BatchAiTagSession: React.FC<{
             </div>
           )}
 
+          {isSyncingCloud && (
+            <div className="flex items-center gap-2 rounded-lg border border-brand/30 bg-brand-container/30 px-3 py-2 text-xs text-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-brand shrink-0" aria-hidden="true" />
+              <span>{tVault("batchTag.syncingCloud")}</span>
+            </div>
+          )}
+
           {error && (
             <p role="alert" className="text-sm text-destructive rounded-lg bg-destructive/10 px-3 py-2">
               {error}
@@ -1043,6 +1083,7 @@ export const BatchAiTagDialog: React.FC<BatchAiTagDialogProps> = ({
   existingTags,
   onApplyNoteTags,
   onClearAllTags,
+  onSyncNow,
   onComplete,
 }) => {
   return (
@@ -1056,6 +1097,7 @@ export const BatchAiTagDialog: React.FC<BatchAiTagDialogProps> = ({
           existingTags={existingTags}
           onApplyNoteTags={onApplyNoteTags}
           onClearAllTags={onClearAllTags}
+          onSyncNow={onSyncNow}
           onComplete={onComplete}
         />
       ) : null}

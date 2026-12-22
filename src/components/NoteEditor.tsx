@@ -683,12 +683,29 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     };
 
     useEffect(() => {
-        if (!Capacitor.isNativePlatform()) return;
-        const listenerPromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-            if (!isActive) flushPendingSaveRef.current();
-        });
+        if (Capacitor.isNativePlatform()) {
+            const listenerPromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+                if (!isActive) flushPendingSaveRef.current();
+            });
+            return () => {
+                listenerPromise.then((listener) => listener.remove());
+            };
+        }
+        const onVisibilityChange = () => {
+            if (document.visibilityState === "hidden") {
+                flushPendingSaveRef.current();
+            }
+        };
+        const onPageLeave = () => {
+            flushPendingSaveRef.current();
+        };
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        window.addEventListener("pagehide", onPageLeave);
+        window.addEventListener("beforeunload", onPageLeave);
         return () => {
-            listenerPromise.then((listener) => listener.remove());
+            document.removeEventListener("visibilitychange", onVisibilityChange);
+            window.removeEventListener("pagehide", onPageLeave);
+            window.removeEventListener("beforeunload", onPageLeave);
         };
     }, []);
 

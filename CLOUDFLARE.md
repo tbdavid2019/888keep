@@ -1,6 +1,6 @@
 # 在 Cloudflare Workers 上自架 888keep
 
-888keep 是 [Open Keep](https://github.com/HotshotJacko1/Open-Keep) 的 fork，專為「無密碼、邀請制、個人與家庭緊急共享」打造的 Cloudflare Workers 筆記庫。
+888keep 是專為「無密碼、邀請制、個人與家庭緊急共享」打造的 Cloudflare Workers 筆記庫。
 
 > 完整給 AI / LLM 與自動化部署的步驟指引，請見 [AI_INSTALL_GUIDELINE.md](AI_INSTALL_GUIDELINE.md)。
 

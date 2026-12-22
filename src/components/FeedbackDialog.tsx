@@ -96,15 +96,9 @@ const FeedbackDialog: React.FC<FeedbackDialogProps> = ({ isOpen, onClose, onSubm
                   </p>
                   <Button 
                     className="w-full mt-2" 
-                    onClick={() => {
-                      const url = platform === 'ios' 
-                        ? 'https://apps.apple.com/gb/app/open-keep/id6775857379'
-                        : 'https://play.google.com/store/apps/details?id=com.jackbarkerapps.openkeep&hl=en_GB';
-                      window.open(url, '_blank');
-                      handleClose();
-                    }}
+                    onClick={handleClose}
                   >
-                    {t("Leave a Review")}
+                    {t("Close")}
                   </Button>
                 </>
               )}

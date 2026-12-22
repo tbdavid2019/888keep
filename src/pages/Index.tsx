@@ -59,7 +59,9 @@ import { recordTagChange, recordTombstone } from "@/lib/tombstones";
 import {
   CLOUD_SYNC_REQUESTED_EVENT,
   consumePostSwitchCloudSyncComplete,
+  isAnyCloudSyncing,
 } from "@/lib/cloud-sync-state";
+import { awaitActiveCloudSyncs } from "@/lib/cloud-sync-runner";
 import LaunchCard from "@/components/LaunchCard";
 
 // How long a note sits in the Bin (isDeleted) before it's hard-removed, either
@@ -92,7 +94,8 @@ const downloadNotesZip = async (notesToExport: Note[]): Promise<boolean> => {
 
 const BIN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const VISIBLE_BATCH_SIZE = 60;
-const AUTO_SYNC_BATCH_MS = 5 * 60 * 1000; // Batch local edits and sync to cloud every 5 minutes
+const AUTO_SYNC_BATCH_MS = 2 * 1000; // Sync edits to cloud within 2 seconds (Google Keep-like responsiveness)
+const RESUME_PULL_COOLDOWN_MS = 15 * 1000; // Throttle background pull when returning to tab
 
 // Cached lowercased search strings per immutable Note object, GC'd automatically.
 const noteSearchCache = new WeakMap<Note, { title: string; content: string; tags: string[] }>();
@@ -330,80 +333,132 @@ const Index = () => {
     isActiveServiceSyncingRef.current = Boolean(activeService?.isSyncing);
   }, [activeServiceId, activeService?.isSyncing]);
   const autoSyncInFlightRef = useRef(false);
+  const pendingImmediateSyncRef = useRef(false);
+  const performAutoSyncPromiseRef = useRef<Promise<boolean> | null>(null);
+  const lastSyncSucceededRef = useRef(false);
+  const lastAutoPullAtRef = useRef(0);
 
   // Resolves true if a sync was attempted, false if it was skipped.
-  const performAutoSync = useCallback(async (): Promise<boolean> => {
-    if (!activeService || autoSyncInFlightRef.current || activeService.isSyncing) return false;
+  const performAutoSync = useCallback((opts?: { queueIfBusy?: boolean }): Promise<boolean> => {
+    if (!activeService) return Promise.resolve(false);
+    if (autoSyncInFlightRef.current || activeService.isSyncing) {
+      if (opts?.queueIfBusy) {
+        pendingImmediateSyncRef.current = true;
+      }
+      return Promise.resolve(false);
+    }
     const targetServiceEpoch = activeServiceEpochRef.current;
     autoSyncInFlightRef.current = true;
-    try {
-      // Wait for any in-flight local writes across the app (save/delete/image/batch tag)
-      // before reading state for cloud sync, so startup/resume/manual sync never
-      // uploads stale data.
-      await awaitPendingWrites();
-      // Abort if the provider was disconnected/reconnected or another sync began while awaiting writes.
-      if (activeServiceEpochRef.current !== targetServiceEpoch || isActiveServiceSyncingRef.current) {
-        return false;
-      }
-      if (
-        activeService.name === "Google Drive" &&
-        (isGoogleDriveAuthBusy() || isGoogleDriveScopeBlocked())
-      ) {
-        console.log("Auto-sync: skipping Google Drive (auth in progress or scope blocked)");
-        return false;
-      }
-      if (autoSyncTimerRef.current) {
-        clearTimeout(autoSyncTimerRef.current);
-        autoSyncTimerRef.current = null;
-      }
-      const syncDirtyGen = dirtyGenRef.current;
-      console.log("Auto-sync: performAutoSync started for", activeService.name);
+    lastSyncSucceededRef.current = false;
+
+    const run = (async (): Promise<boolean> => {
       try {
-        const syncResult = await activeService.sync(undefined, undefined, undefined, true);
-        if (activeServiceEpochRef.current !== targetServiceEpoch) {
+        // Wait for any in-flight local writes across the app (save/delete/image/batch tag)
+        // before reading state for cloud sync, so startup/resume/manual sync never
+        // uploads stale data.
+        await awaitPendingWrites();
+        // Abort if the provider was disconnected/reconnected or another sync began while awaiting writes.
+        if (activeServiceEpochRef.current !== targetServiceEpoch || isActiveServiceSyncingRef.current) {
           return false;
         }
-        console.log("Auto-sync: result", syncResult);
-        if (syncResult && syncResult.status === "success") {
-          if (dirtyGenRef.current === syncDirtyGen) {
-            hasPendingCloudSyncRef.current = false;
-          }
-          const loadedNotes = await loadNotes();
-          setNotes(loadedNotes);
-          // Silently succeeded
-        } else if (syncResult && syncResult.status === "conflict") {
-          window.dispatchEvent(new CustomEvent("open-sync-conflict", {
-            detail: {
-              service: activeService.id,
-              payload: syncResult.cloudPayload,
-              reason: syncResult.reason
-            }
-          }));
-          setIsSettingsOpen(true);
+        if (
+          activeService.name === "Google Drive" &&
+          (isGoogleDriveAuthBusy() || isGoogleDriveScopeBlocked())
+        ) {
+          console.log("Auto-sync: skipping Google Drive (auth in progress or scope blocked)");
+          return false;
         }
-      } catch (error) {
-        console.error("Auto-sync failed", error);
+        if (autoSyncTimerRef.current) {
+          clearTimeout(autoSyncTimerRef.current);
+          autoSyncTimerRef.current = null;
+        }
+        const syncDirtyGen = dirtyGenRef.current;
+        console.log("Auto-sync: performAutoSync started for", activeService.name);
+        try {
+          const syncResult = await activeService.sync(undefined, undefined, undefined, true);
+          if (activeServiceEpochRef.current !== targetServiceEpoch) {
+            return false;
+          }
+          console.log("Auto-sync: result", syncResult);
+          if (syncResult && syncResult.status === "success") {
+            lastSyncSucceededRef.current = true;
+            lastAutoPullAtRef.current = Date.now();
+            if (dirtyGenRef.current === syncDirtyGen) {
+              hasPendingCloudSyncRef.current = false;
+            }
+            const loadedNotes = await loadNotes();
+            setNotes(loadedNotes);
+            // Silently succeeded
+          } else if (syncResult && syncResult.status === "conflict") {
+            window.dispatchEvent(new CustomEvent("open-sync-conflict", {
+              detail: {
+                service: activeService.id,
+                payload: syncResult.cloudPayload,
+                reason: syncResult.reason
+              }
+            }));
+            setIsSettingsOpen(true);
+          }
+        } catch (error) {
+          console.error("Auto-sync failed", error);
+        }
+        return true;
+      } finally {
+        autoSyncInFlightRef.current = false;
+        if (performAutoSyncPromiseRef.current === run) {
+          performAutoSyncPromiseRef.current = null;
+        }
+        if (pendingImmediateSyncRef.current && activeServiceEpochRef.current === targetServiceEpoch) {
+          pendingImmediateSyncRef.current = false;
+          setTimeout(() => {
+            void performAutoSyncRef.current({ queueIfBusy: true });
+          }, 0);
+        }
       }
-      return true;
-    } finally {
-      autoSyncInFlightRef.current = false;
-    }
+    })();
+
+    performAutoSyncPromiseRef.current = run;
+    return run;
   }, [activeService]);
 
   const performAutoSyncRef = useRef(performAutoSync);
   useEffect(() => { performAutoSyncRef.current = performAutoSync; });
 
+  const syncNowForBatch = useCallback(async (): Promise<boolean> => {
+    if (!activeService) return false;
+    if (autoSyncTimerRef.current) {
+      clearTimeout(autoSyncTimerRef.current);
+      autoSyncTimerRef.current = null;
+    }
+    if (performAutoSyncPromiseRef.current) {
+      await performAutoSyncPromiseRef.current.catch(() => false);
+    }
+    if (isActiveServiceSyncingRef.current || isAnyCloudSyncing()) {
+      await awaitActiveCloudSyncs(15000);
+      // Allow React state (`isSyncing`) one tick to flush after runCloudSync's finally block
+      if (isActiveServiceSyncingRef.current && !isAnyCloudSyncing()) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+    let attempted = await performAutoSyncRef.current();
+    if (!attempted && !isAnyCloudSyncing()) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      attempted = await performAutoSyncRef.current();
+    }
+    return attempted && lastSyncSucceededRef.current;
+  }, [activeService]);
+
   const triggerEditAutoSync = useCallback(() => {
     dirtyGenRef.current += 1;
     hasPendingCloudSyncRef.current = true;
     if (!activeService) return;
-    // Batch local writes into a single 5-minute cloud sync window from the
-    // first dirty edit so continuous edits never spam Cloudflare R2/D1.
+    // Batch rapid local writes (typing, checkbox toggles) into a short sync window
+    // so continuous edits don't spam Cloudflare R2/D1.
     if (autoSyncTimerRef.current) return;
     autoSyncTimerRef.current = setTimeout(() => {
       // Null once fired, so a non-null ref always means "an edit is waiting to sync".
       autoSyncTimerRef.current = null;
-      void performAutoSyncRef.current();
+      void performAutoSyncRef.current({ queueIfBusy: true });
     }, AUTO_SYNC_BATCH_MS);
   }, [activeService]);
 
@@ -427,10 +482,14 @@ const Index = () => {
       );
       if (syncSucceeded && dirtyGenRef.current === syncStartDirtyGenRef.current) {
         hasPendingCloudSyncRef.current = false;
+        pendingImmediateSyncRef.current = false;
         if (autoSyncTimerRef.current) {
           clearTimeout(autoSyncTimerRef.current);
           autoSyncTimerRef.current = null;
         }
+      } else if (pendingImmediateSyncRef.current) {
+        pendingImmediateSyncRef.current = false;
+        void performAutoSyncRef.current({ queueIfBusy: true });
       } else if (hasPendingCloudSyncRef.current && !autoSyncTimerRef.current) {
         triggerEditAutoSyncRef.current();
       }
@@ -461,9 +520,8 @@ const Index = () => {
     };
   }, [activeServiceId]);
 
-  // Flush pending batched edits on tab hide/leave and re-arm if returning visible
-  // with unsynced changes still pending. Keep empty deps so unrelated renders
-  // never tear down and restart the 5-minute batch timer.
+  // Flush pending edits on tab hide/leave and auto-pull latest cloud changes
+  // when returning to the tab or regaining connectivity (Google Keep-like sync).
   useEffect(() => {
     const flushIfPending = () => {
       if (!hasPendingCloudSyncRef.current && !autoSyncTimerRef.current && !hasPendingWrites()) {
@@ -473,25 +531,46 @@ const Index = () => {
         clearTimeout(autoSyncTimerRef.current);
         autoSyncTimerRef.current = null;
       }
-      void performAutoSyncRef.current().then(() => {
-        if (hasPendingCloudSyncRef.current && !autoSyncTimerRef.current && document.visibilityState !== "hidden") {
+      void performAutoSyncRef.current({ queueIfBusy: true }).then((attempted) => {
+        if (attempted && hasPendingCloudSyncRef.current && !autoSyncTimerRef.current && document.visibilityState !== "hidden") {
           triggerEditAutoSyncRef.current();
         }
       });
     };
     flushIfPendingRef.current = flushIfPending;
+    const pullOnResume = () => {
+      if (hasPendingCloudSyncRef.current || autoSyncTimerRef.current || hasPendingWrites()) {
+        flushIfPending();
+        return;
+      }
+      if (Date.now() - lastAutoPullAtRef.current < RESUME_PULL_COOLDOWN_MS) {
+        return;
+      }
+      lastAutoPullAtRef.current = Date.now();
+      void performAutoSyncRef.current();
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
         flushIfPending();
-      } else if (hasPendingCloudSyncRef.current && !autoSyncTimerRef.current && !isActiveServiceSyncingRef.current) {
-        triggerEditAutoSyncRef.current();
+      } else {
+        pullOnResume();
+      }
+    };
+    const onOnline = () => {
+      if (hasPendingCloudSyncRef.current || autoSyncTimerRef.current || hasPendingWrites()) {
+        flushIfPending();
+      } else {
+        lastAutoPullAtRef.current = Date.now();
+        void performAutoSyncRef.current({ queueIfBusy: true });
       }
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", flushIfPending);
+    window.addEventListener("online", onOnline);
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", flushIfPending);
+      window.removeEventListener("online", onOnline);
       if (autoSyncTimerRef.current) {
         clearTimeout(autoSyncTimerRef.current);
         autoSyncTimerRef.current = null;
@@ -669,9 +748,7 @@ const Index = () => {
     return () => window.removeEventListener("888keep-open-batch-tags", onOpenBatchTags);
   }, [aiEnabled]);
 
-  // Local edits stay in local cache on close and sync in a 5-minute batch
-  // (or on manual Sync / space switch / tab hide / beforeunload flush) so opening
-  // & closing notes doesn't fire a Cloudflare R2/D1 round-trip per note.
+  // Flush pending local edits to the cloud immediately on note close (Google Keep-like).
   const handleEditorClose = async () => {
     isEditorOpenRef.current = false;
     closingNoteUrlRef.current = routeNoteId;
@@ -680,6 +757,7 @@ const Index = () => {
     if (editorMorph) containerTransform.beginClose();
     setIsEditorOpen(false);
     await awaitPendingWrites();
+    flushIfPendingRef.current();
   };
 
   // Auto-sync on App Launch, once the local notes are on screen: starting it
@@ -712,7 +790,7 @@ const Index = () => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the request is taken once no sync is running
     setIsSyncRequested(false);
     // Skipped (Drive auth busy): retry on the edit timer. Both do nothing with no service connected.
-    void performAutoSync().then((attempted) => { if (!attempted) triggerEditAutoSync(); });
+    void performAutoSync({ queueIfBusy: true }).then((attempted) => { if (!attempted && !pendingImmediateSyncRef.current) triggerEditAutoSync(); });
   }, [isSyncRequested, activeService, performAutoSync, triggerEditAutoSync]);
 
   // Reload on App Resume, then auto-sync if a cloud service is connected.
@@ -1290,7 +1368,7 @@ const Index = () => {
     for (const note of notesRef.current) {
       const nextTags = updateMap.get(note.id);
       if (!nextTags) continue;
-      updatedNotes.push({ ...note, tags: nextTags, updatedAt: now });
+      updatedNotes.push({ ...note, tags: nextTags, updatedAt: Math.max(now, note.updatedAt + 1) });
     }
     if (updatedNotes.length === 0) return;
 
@@ -1320,7 +1398,7 @@ const Index = () => {
     for (const note of notesRef.current) {
       if (note.tags.length > 0) {
         for (const tName of note.tags) removedTags.add(tName);
-        clearedNotes.push({ ...note, tags: [], updatedAt: now });
+        clearedNotes.push({ ...note, tags: [], updatedAt: Math.max(now, note.updatedAt + 1) });
       }
     }
 
@@ -2612,6 +2690,7 @@ const Index = () => {
               existingTags={uniqueTags}
               onApplyNoteTags={handleApplyBatchTags}
               onClearAllTags={handleClearAllTags}
+              onSyncNow={activeService ? syncNowForBatch : undefined}
               onComplete={() => {
                 handleClearSelection();
               }}

@@ -20,6 +20,8 @@ import {
     subscribeInstallOption,
     DESKTOP_APP_URL,
 } from "@/lib/pwa";
+import { isSelfHosted } from "@/lib/build-flavor";
+import { getRuntimeConfig } from "@/lib/runtime-config";
 
 const SYNC_NOTE = msg("The installed app keeps its own copy of your notes: turn on sync to bring them across.");
 
@@ -45,16 +47,24 @@ const InstallAppDialog = () => {
         close();
     };
 
-    if (!help) return null;
+    const selfHosted = isSelfHosted || Boolean(getRuntimeConfig().authEnabled);
+    const effectiveHelp: InstallHelp | null =
+        help && selfHosted && (help.kind === "windows" || help.kind === "linux" || help.kind === "phone")
+            ? help.kind !== "phone" && help.install
+                ? { kind: "prompt", install: help.install }
+                : { kind: "chromium" }
+            : help;
+
+    if (!effectiveHelp) return null;
 
     let icon = <MonitorDown className="h-5 w-5 text-brand" />;
     let body: React.ReactNode;
     let action: React.ReactNode = null;
 
-    switch (help.kind) {
+    switch (effectiveHelp.kind) {
         case "prompt":
             body = <p>{t("Open Keep gets its own window and icon, and opens even when you're offline.")}</p>;
-            action = <Button onClick={() => void installWebApp(help.install)}>{t("Install")}</Button>;
+            action = <Button onClick={() => void installWebApp(effectiveHelp.install)}>{t("Install")}</Button>;
             break;
         case "windows":
         case "linux":
@@ -62,11 +72,11 @@ const InstallAppDialog = () => {
             body = (
                 <>
                     <p>
-                        {help.kind === "linux"
+                        {effectiveHelp.kind === "linux"
                             ? t("The Linux app keeps your notes in an encrypted file on your computer, and can connect to AI tools.")
                             : t("The Windows app keeps your notes in an encrypted file on your PC, and can connect to AI tools.")}
                     </p>
-                    {help.install && (
+                    {effectiveHelp.install && (
                         <p>
                             <Rich
                                 text={t("Or <link>install the web app</link> from this browser instead.")}
@@ -74,7 +84,7 @@ const InstallAppDialog = () => {
                                     link: (text) => (
                                         <Button
                                             variant="link"
-                                            onClick={() => void installWebApp(help.install!)}
+                                            onClick={() => void installWebApp(effectiveHelp.install!)}
                                             className="h-auto p-0 align-baseline text-brand underline"
                                         >
                                             {text}
@@ -87,8 +97,8 @@ const InstallAppDialog = () => {
                 </>
             );
             action = (
-                <Button onClick={() => { window.open(DESKTOP_APP_URL[help.kind], "_blank"); close(); }}>
-                    {help.kind === "linux" ? t("Get the Linux App") : t("Get the Windows App")}
+                <Button onClick={() => { window.open(DESKTOP_APP_URL[effectiveHelp.kind], "_blank"); close(); }}>
+                    {effectiveHelp.kind === "linux" ? t("Get the Linux App") : t("Get the Windows App")}
                 </Button>
             );
             break;
@@ -125,14 +135,14 @@ const InstallAppDialog = () => {
             icon = <Smartphone className="h-5 w-5 text-brand" />;
             body = (
                 <p>
-                    {help.store === "google-play"
+                    {effectiveHelp.store === "google-play"
                         ? t("On phones and tablets, get Open Keep from Google Play.")
                         : t("On phones and tablets, get Open Keep from the App Store.")}
                 </p>
             );
             action = (
-                <Button onClick={() => { window.open(help.storeUrl, "_blank"); close(); }}>
-                    {help.store === "google-play" ? t("Open Google Play") : t("Open the App Store")}
+                <Button onClick={() => { window.open(effectiveHelp.storeUrl, "_blank"); close(); }}>
+                    {effectiveHelp.store === "google-play" ? t("Open Google Play") : t("Open the App Store")}
                 </Button>
             );
             break;

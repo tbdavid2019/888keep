@@ -1,562 +1,123 @@
-# Changelog
+# Changelog | 更新紀錄
 
-All notable changes to this project will be documented in this file.
+This project records changes chronologically by **date (`YYYY-MM-DD`)** rather than semantic version numbers.
+本專案變更紀錄以**日期（`YYYY-MM-DD`）**為主軸記錄，不使用語意化版本號。
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), but this project does not adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) because there is no public API.
+---
+
+## 2026-12-22
+
+### English
+
+#### Fixed & Improved
+- **Immediate Cloud Sync for AI Batch Tagging & Pending Sync Indicator**:
+  - Updated `BatchAiTagDialog` (`src/components/BatchAiTagDialog.tsx`) and `Index.tsx` (`syncNowForBatch`) so AI batch tagging (full completion, stop, or partial/429 stop), zero-quota local pre-tagging, and bulk tag clearing **immediately trigger cloud sync** instead of sitting in a 5-minute countdown window where closing the tab or sleeping the device aborted uploads.
+  - Added clock-skew-safe `updatedAt: Math.max(now, note.updatedAt + 1)` in `handleApplyBatchTags` and `handleClearAllTags` so minor clock differences across devices never cause older cloud copies to overwrite newly generated tags.
+  - Reduced `AUTO_SYNC_BATCH_MS` from 5 minutes to **2 seconds** (Google Keep-like responsiveness), added immediate cloud sync when closing the note editor with unsaved edits (`handleEditorClose`), added automatic cloud pull on tab resume (`visibilitychange` -> visible) and network reconnect (`online`), and added `pendingImmediateSyncRef` so any immediate flush requested while another sync is in flight automatically runs a follow-up sync once the active sync finishes.
+  - Updated `NoteEditor.tsx` to flush pending 500ms autosaves on web `visibilitychange` (hidden), `pagehide`, and `beforeunload` (preventing single-note AI hashtag edits from being dropped if a tab closes quickly).
+  - Added a reactive unsynced-changes dot indicator (`useLocalVaultDirty`) and `awaitPendingWrites()` pre-flush to the `TopBar` Sync button (`src/components/TopBar.tsx`, `src/lib/cloud-sync-state.ts`).
+- **Cleaned Up Branding, Links & Bilingual Documentation**:
+  - Updated `public/CHANGELOG.md`, `ChangelogDialog.tsx`, `LaunchCard.tsx`, `InstallAppSettings.tsx`, `InstallAppDialog.tsx`, `SettingsDialog.tsx` (export filenames `888keep-export-YYYY-MM-DD.zip`), `Legal.tsx`, and `zh-TW.json` so every UI screen, legal page, install dialog, and changelog belongs cleanly to 888keep without external third-party website or store links.
+  - Rewrote `README.md`, `CHANGELOG.md`, and `public/CHANGELOG.md` in parallel **English & 繁體中文**.
+
+### 繁體中文
+
+#### 修復與優化（Fixed & Improved）
+- **修復 AI 批次標籤未立即同步至雲端與跨裝置遺失問題**：
+  - 更新 `BatchAiTagDialog`（`src/components/BatchAiTagDialog.tsx`）與 `Index.tsx`（`syncNowForBatch`）：完成 AI 批次分類（含中途停止、部分完成或遇 429 停止）、本地免費預分類與清空全部標籤後，皆會**立即觸發雲端同步**並顯示同步狀態與結果提示，不再停留在長達 5 分鐘的倒數視窗內，避免關掉分頁或裝置休眠導致尚未上傳雲端。
+  - `handleApplyBatchTags` 與 `handleClearAllTags` 改採 `updatedAt: Math.max(now, note.updatedAt + 1)`，防止裝置間些微時鐘誤差導致舊版雲端資料蓋掉剛產生的標籤。
+  - 將一般編輯批次同步視窗 `AUTO_SYNC_BATCH_MS` 由 5 分鐘縮短為 **2 秒**（貼近 Google Keep 即時體感），關閉筆記編輯器有異動時立即同步雲端，切回瀏覽器分頁（`visibilitychange`）或重新連網（`online`）時自動背景拉取最新雲端狀態，並新增 `pendingImmediateSyncRef` 佇列補送機制：若觸發立即同步或離頁沖刷時剛好有前一次同步正在進行，結束後會立刻接續執行一次同步，不再退回等待計時器。
+  - 補齊 `NoteEditor.tsx` 於 Web 端的 `visibilitychange`（切背景）、`pagehide` 與 `beforeunload` 立即落盤機制，確保單篇筆記使用 AI Hashtag 後於 500ms 內關閉或離開分頁也不會遺失。
+  - 於 `src/lib/cloud-sync-state.ts` 新增 `useLocalVaultDirty` 響應式追蹤，並在 `TopBar.tsx`「同步」按鈕顯示未同步本機變更提示圓點，手動點擊同步前先等待 `awaitPendingWrites()` 完成。
+- **全面整理品牌連結與中英文並行文件**：
+  - 全面清理 `public/CHANGELOG.md`、`ChangelogDialog.tsx`、`LaunchCard.tsx`、`InstallAppSettings.tsx`、`InstallAppDialog.tsx`、`Legal.tsx`、`zh-TW.json` 與 `SettingsDialog.tsx`（匯出檔名改為 `888keep-export-YYYY-MM-DD.zip`），確保所有應用程式介面、更新內容、安裝引導與條款頁面皆專屬於 888keep，不再連結至外部第三方網站或商店。
+  - 重整 `README.md`、`CHANGELOG.md` 與 `public/CHANGELOG.md`，全面採用 **English 與繁體中文並行**格式。
+
+---
+
+## 2026-12-21
+
+### English
+
+#### Added
+- **Scalable 5,000+ Note Architecture (IndexedDB Dual-Space + Lazy R2 Image Blobs + 16-Shard Sync)**:
+  - Upgraded web local storage from a single `localStorage` JSON blob to **IndexedDB** (`src/lib/web-notes-idb.ts`, `src/lib/space-storage.ts`) with per-space isolation (`personal` / `family`), O(1) single-note writes, and transparent legacy migration.
+  - Offloaded image attachments into independent R2 objects via `/api/vault/:space/blobs/:blobId` (`worker/vault.js`, `src/lib/image-storage.ts`, `src/lib/cf-vault.ts`) with lazy on-demand fetching and local caching (90%–99% smaller note sync payloads).
+  - Added deterministic **16-shard content-addressed manifest sync** (`src/lib/cf-vault-sharding.ts`) automatically enabled at 200+ notes, reducing bandwidth and Worker CPU by ~16× on edits.
+  - Standardized UI branding to **888keep** (`src/i18n/index.ts`) and added the clickable **`david888.com`** attribution card in Settings → About.
+- **Note View URL Auto-Detection Toggle (On by Default)**:
+  - Added shared plain-text URL detector `src/lib/url-detect.ts`, setting persistence `src/lib/url-detection-setting.ts`, ProseMirror decoration plugin `AutoDetectUrlLinks` (`src/lib/editor-extensions.ts`), and toolbar/Settings toggles.
+- **API Token Rotation & Custom Expiration**:
+  - Added `POST /api/auth/tokens/:id/rotate` (`worker/agent.js`) with atomic D1 transactions, optional 1–168 hour grace window, and preset or custom (1–3,650 days) expiration in `ApiTokensPanel.tsx`.
+- **Google Keep-Style Drawing Notes & Quick Image Creation**:
+  - Added `DrawingDialog.tsx` and `src/lib/drawing-canvas.ts` powered by `perfect-freehand` (pressure-sensitive pen, highlighter, eraser, 4 stroke widths, 10 colors, 4 paper styles, 100-step undo/redo, PNG export) plus shortcut `D` and quick buttons.
+- **Note Deep Linking**:
+  - Bidirectional URL sync (`/?note=<id>` and `/note/<id>`) supporting browser back navigation and direct refresh/paste links.
+- **Two-Phase Closed-Taxonomy AI Batch Auto-Tagging**:
+  - Added `POST /api/ai/hashtags/taxonomy` and strict whitelist enforcement in `POST /api/ai/hashtags/batch`; revamped `BatchAiTagDialog.tsx` into a two-stage pipeline (Step 1 propose & lock 4–25 categories, Step 2 strict classification + local zero-quota matcher `src/lib/local-auto-tag.ts` + bulk tag reset), with sidebar tags sorted by note count.
+
+#### Fixed & Improved
+- **Clean Space Switching & In-Flight Sync Coordination**:
+  - Tracked cross-tab local dirty state (`markLocalVaultDirty` / `hasLocalVaultDirty`) so clean space switches abort idle startup pulls immediately instead of stalling; added `awaitActiveCloudSyncs()` and one-shot `markPostSwitchCloudSyncComplete` markers to prevent space-switch collisions and duplicate post-switch syncs.
+  - Batched large vault write-backs via `saveNotesBatch()`, added `getSyncSessionEpoch` / `AbortSignal` guards, raised CF Vault request timeout to 90s, and added one-click force-switch recovery.
+- **UI & Performance**:
+  - Added TopBar search clear (`X`) button + `Esc` shortcut; raised nested modal/popover/dropdown/alert z-index above `NoteEditor`; improved light-mode toolbar/back-icon contrast (`text-foreground/85`); enabled Workbox `skipWaiting` & `clientsClaim`.
+  - Added title/body visual divider, fixed double-close bounce in `NoteEditor`, introduced 5-minute batched sync + R2 `ETag`/`304` conditional reads, and optimized 500+ note rendering (`WeakMap` search cache, `useFlipLayout` deps fix, `React.memo` cards, progressive 60-card batches).
+
+### 繁體中文
+
+#### 新增（Added）
+- **5,000+ 篇大型筆記庫可擴展架構（IndexedDB 雙空間分庫＋圖片 R2 懶載入＋16 分片增量同步）**：
+  - Web 本地儲存由單包 `localStorage` 升級為 **IndexedDB** 雙空間隔離分庫（`src/lib/web-notes-idb.ts`、`src/lib/space-storage.ts`），單筆寫入達 O(1) 且自動無痛遷移舊資料。
+  - 附件圖片拆離至獨立 R2 物件端點 `/api/vault/:space/blobs/:blobId`（`worker/vault.js`、`src/lib/image-storage.ts`、`src/lib/cf-vault.ts`），支援按需懶載入與本機快取（同步封包瘦身 90%–99%）。
+  - 新增 **16 分片雜湊與 Manifest 增量同步**（`src/lib/cf-vault-sharding.ts`），筆記達 200 篇自動升級為 `notes_manifest.json`＋內容尋址分片，單篇編輯只上傳單一分片＋清單。
+  - 全站品牌顯示統一替換為 **888keep**，並於設定「關於」區塊加入 **`david888.com` 技術提供**卡片。
+- **檢視筆記自動偵測 URL 開關（預設開啟）**：
+  - 新增純文字 URL 偵測器 `src/lib/url-detect.ts`、設定持久化 `src/lib/url-detection-setting.ts` 與純顯示層 ProseMirror 裝飾外掛 `AutoDetectUrlLinks`，於 `NoteEditor` 工具列與設定支援一鍵切換。
+- **API Token 輪換（Rotate）機制與自訂有效期限**：
+  - Worker 新增 `POST /api/auth/tokens/:id/rotate`，支援 D1 原子輪換、1～168 小時平滑切換寬限期及 1～3,650 天／presets 效期設定。
+- **Google Keep 風格「繪圖記事」與快捷圖片建立**：
+  - 新增 `DrawingDialog.tsx` 與 `src/lib/drawing-canvas.ts`（整合 `perfect-freehand` 壓感鋼筆、螢光筆、橡皮擦、4 種背景紙張、100 步 Undo/Redo 與 PNG 匯出），整合快捷鍵 `D` 與首頁建立列。
+- **筆記路由直達（Deep Linking）**：
+  - 支援 `/?note=<id>` 與 `/note/<id>` 雙向網址同步及瀏覽器上一頁關閉編輯器。
+- **兩階段「封閉式分類表」AI 批次自動分類**：
+  - 新增 `POST /api/ai/hashtags/taxonomy`（1 次請求歸納 4～25 個主分類）與 `POST /api/ai/hashtags/batch` 嚴格白名單模式；`BatchAiTagDialog.tsx` 支援一鍵自動接續、滑桿調整數量、一鍵清空舊標籤、覆蓋重分與零額度本地關鍵字預分類，左側邊欄依筆記數量排序。
+
+#### 修復與優化（Fixed & Improved）
+- **空間切換隔離與並發同步保護**：
+  - 新增跨分頁未同步異動追蹤（`markLocalVaultDirty` / `hasLocalVaultDirty`）、`awaitActiveCloudSyncs()` 平順等待、一次性切換完成標記、批次寫回 `saveNotesBatch()`、工作階段世代 (`getSyncSessionEpoch`) 與 `AbortSignal` 保護、90 秒逾時與強制切換復原按鈕。
+- **介面與大量筆記效能優化**：
+  - TopBar 搜尋框新增 `X` 清除按鈕與 `Esc` 清空；修正巢狀彈窗/浮層被 `NoteEditor` 遮擋之 `z-index`；全面提升工具列與返回箭頭對比度（`text-foreground/85`）；啟用 Workbox `skipWaiting` 與 `clientsClaim`。
+  - 新增標題/內文分隔線、修正編輯器關閉雙重閃爍、導入 R2 `ETag`/`304` 條件讀取與 500+ 篇筆記快取（`WeakMap` 搜尋快取、`useFlipLayout` 修正、`React.memo` 與每批 60 張漸進渲染）。
+
+---
 
 ## 2026-12-20
 
-### Added
-- Passwordless authentication on Cloudflare Workers: Passkey (WebAuthn/FIDO2 with Conditional UI & Signal API sync) as primary sign-in and 6-digit Email OTP (Resend + AWS SES fallback) as secondary sign-in.
-- Extensible pre-login language switcher (`繁體中文` / `English`, designed for adding more locales).
-- Invite-only family member management backed by Cloudflare D1 (`ADMIN_EMAIL` bootstrap, email & shareable invite links, revoke & member controls).
-- Dual-space Cloudflare R2 cloud vault sync: isolated `personal` vault (`users/{userId}/...`) + shared `family` emergency vault (`shared/family/...`), with automatic local cache clearing on space switch or sign-out.
-- Multi-provider AI / LLM assistant: automatic note hashtag generation, grounded note Q&A, live model discovery, and ordered fallback chain supporting OpenAI-compatible APIs + Cloudflare Workers AI (`env.AI`).
-- Personal LLM access: scoped revocable Bearer API tokens (`888k_...`, D1 `api_tokens`) for `/api/agent/v1/*`, `/SKILL.md`, `/llms.txt`, `/llms-full.txt`, and feature-detected WebMCP in-browser tools.
-- Keyboard shortcuts (`Shift+S` space switch, `/` or `Cmd/Ctrl+K` search, `?` cheat sheet) and bundled `JetBrains Mono` typography.
-- Full Traditional Chinese (`zh-TW`) localization with segmented toggle buttons (`繁體中文` / `English`).
-- Date-based root `CHANGELOG.md` and LLM installation guide (`AI_INSTALL_GUIDELINE.md`).
-
-### Changed & Hardened
-- Repositioned public SEO, Open Graph, Twitter Card, JSON-LD, PWA manifest, `llms.txt`, and `og-image.png` copy around "Google Keep open-source alternative".
-- Replaced the permanent top space-info strip in `VaultBanner.tsx` with a compact bottom-left `Info` / `AlertCircle` popover trigger so the main workspace stays clean and uncluttered.
-- Unified global typography floor to `12pt` (`16px`) across `tailwind.config.ts` and `src/globals.css` with optimized CJK rendering (`letter-spacing`, `line-height: 1.6`, antialiasing) and removed all `text-[11px]` micro-labels.
-- Simplified desktop sidebar to match Google Keep's seamless canvas background, flush-left `rounded-e-full` active pill, uniform `16px` / `h-12` rows, no floating `GripVertical` handle, and no `"No labels yet."` placeholder.
-- Fixed WCAG contrast on `--brand` and `--secondary` buttons in light/dark themes, removed stray UI emojis, added confirmation dialogs for destructive credential/member/token actions, and fixed `SyncDialog` routing for `cfvault`.
-- Hardened R2 conditional writes/deletes (`If-Match` required with atomic tombstone replacement, admin-only family key files), cross-tab space/account switch barriers, strict `userId`/`space` checks, atomic OTP cooldown & uniform error messaging, WebAuthn challenge caps, SMTP timeout socket cleanup, Agent API v3 format + CORS, and AI gateway timeouts/truncation notices.
-
-## [6.5.0] - 2026-12-17
-
-### Added
-- Linux app: AppImage, .deb and .rpm.
-- Encryption now uses a password, separate from your PIN.
-- Change your encryption password in Settings.
-- "Start over" when nobody remembers the encryption password.
-- Notice when another device still syncs with an older version.
-- Android: WebDAV works with http:// and self-signed certificates.
-- Sync settings show your Dropbox account.
-
-### Changed
-- Your existing PIN becomes your encryption password.
-- New App Lock PINs are 4 digits.
-- "Forgot PIN?" now keeps your notes in the cloud.
-- Stronger protection for the encryption key stored in your cloud.
-- Turning encryption off now syncs straight away.
-
-### Fixed
-- Google Drive: an interrupted sync no longer leaves notes unreadable.
-- "Keep Cloud Data" restores your notes if the sync fails.
-- Opening encrypted cloud notes no longer turns on App Lock.
-- Clearer sync messages when connecting a device for the first time.
-- iPhone and iPad: WebDAV sync no longer misses other devices' changes.
-- iPhone and iPad: turning on encryption encrypts WebDAV notes reliably.
-- iPhone and iPad: first WebDAV connection works on home networks.
-- iPhone and iPad: widgets no longer show yellow and red stripes.
-- iPhone and iPad: the Widget Theme setting now works.
-- Items ticked in a widget stay ticked when editing.
-- iPhone: the screen no longer stays zoomed after entering PINs.
-- iPhone and iPad: sign-in prompts name the app Open Keep.
-- Linux (.deb and .rpm): OneDrive and Dropbox sign-in now finishes.
-- Grid view no longer breaks after switching from list view.
-- F-Droid: updates arrive again.
-
-## [6.4.6] - 2026-12-16
-
-### Fixed
-- OneDrive no longer asks you to sign in every day.
-
-## [6.4.5] - 2026-12-15
-
-### Added
-- Arabic, German, Spanish, French and Brazilian Portuguese translations.
-- Choose the app's language in Settings.
-- Widgets and the Windows tray follow the app's language.
-
-### Fixed
-- Android: changing your Supporter amount no longer fails.
-
-## [6.4.4] - 2026-12-14
-
-### Fixed
-- Turning on encryption now encrypts notes already in the cloud.
-- WebDAV sync on phones no longer fails after setup.
-- iPhone and iPad can sync with an Android device's notes.
-- Android: sync no longer asks for your PIN unnecessarily.
-- Android: an interrupted "Keep Local" sync now finishes.
-- Large libraries no longer freeze when opening or saving notes.
-- Long checklists open and edit without freezing.
-- Android: text selection can now cross blank lines.
-
-## [6.4.3] - 2026-12-10
-
-### Fixed
-- Android: long-pressing text in a note selects it properly.
-
-## [6.4.2] - 2026-12-09
-
-### Added
-- Android: support Open Keep with a Google Play subscription.
-
-### Changed
-- Dismissed launch cards fade away instead of vanishing.
-
-## [6.4.0] - 2026-12-07
-
-### Added
-- Drag notes into your own custom order.
-- Copy or share a note as text.
-- Android: share text or links into Open Keep.
-- Widgets get a + button for new notes.
-
-## [6.3.0] - 2026-12-02
-
-### Added
-- AI tools can add, tick, edit and remove checklist items.
-
-### Fixed
-- Clicking a broken link in a note no longer errors.
-- Windows Store app: AI tools keep working after app updates.
-
-## [6.2.0] - 2026-11-30
-
-### Added
-- Undo and redo buttons for text notes and lists.
-- Choose light or dark widgets, in Settings.
-
-### Changed
-- Note Collection widget follows the app's sort order.
-- Smaller checkbox tap areas on note cards.
-
-### Fixed
-- Undo no longer replaces a note with another note's text.
-- Resizing the window no longer loses note edits.
-- Android: widget ticks show straight away.
-- iOS: ticking widget items no longer deletes blank lines.
-
-## [6.1.0] - 2026-11-26
-
-### Added
-- Install the web app on desktop, from Settings.
-- Web app opens offline, and shows when updates are ready.
-- Install link shows steps for your browser or device.
-- Windows app: "Check for updates" button in Settings.
-
-### Changed
-- Sync options show each service's logo.
-
-## [6.0.0] - 2026-11-25
-
-### Added
-- Windows app, with encrypted notes and cloud sync.
-- Windows app: Biometric Unlock uses Windows Hello.
-- Windows app: connect AI tools with no extension needed.
-- Windows app: launch at startup, optionally minimised to tray.
-- An occasional card invites a Ko-fi donation.
-
-### Changed
-- Feedback request pops up less often, never with another card.
-- Less usage data sent: just a daily check-in.
-
-### Removed
-- Web: Biometric Unlock, which never checked anything.
-
-### Fixed
-- AI tools no longer flip between two open windows.
-
-## [5.5.0] - 2026-11-26
-
-### Added
-- WebDAV sync, for Nextcloud and other self-hosted storage.
-- Run the web app on your own server (Docker).
-- After an update, a card offers What's New.
-
-### Fixed
-- Android: screens no longer overlap the status and navigation bars.
-
-## [5.4.1] - 2026-11-10
-
-### Added
-- Paste an image into a note to attach it.
-- Checklists: Delete key at item end joins the next item.
-
-### Fixed
-- Android: pasting an image no longer crashes the app.
-- Android: Google Drive sign-in lets you add a Google account.
-
-## [5.4.0] - 2026-11-03
-
-### Changed
-- Refreshed look: rounded search bar, dialogs and pop-up messages.
-- Pop-up messages now sit above the + button.
-- Clearer wording when turning encryption off.
-- Forgetting your App Lock PIN now resets this device's notes.
-- A PIN reset also signs you out of cloud sync.
-- Notes written by AI tools can't load internet content.
-- Turning biometrics off deletes its stored PIN.
-- Exported files are cleared from the app's cache.
-- Unexpected errors show a Reload screen instead of blank.
-- Widgets and setup screens match the app, including dark mode.
-
-### Fixed
-- Desktop: new lists support sub-items and drag to reorder.
-- Android and iOS: Bin now deletes notes after 30 days.
-- Biometric unlock can be retried when encryption is on.
-- Desktop: a new note no longer sometimes saves twice.
-- Resetting a forgotten PIN no longer shows a database error.
-- Sync conflict: "Keep Local" waits for this conflict's note count.
-- Android: no longer asks for a PIN you never set.
-- Opening a note on slower phones no longer crashes.
-- Export All no longer drops notes with matching names.
-- Exported titles with line breaks import back correctly.
-- Imports skip macOS zip clutter and non-Keep Takeout files.
-- Parallel AI edits to one note no longer clash.
-- Undoing an AI label change keeps your later edits.
-- Dropbox and OneDrive sign-in work in GitHub and F-Droid builds.
-- Web: a stale page after an update reloads itself.
-- Status bar icons now match the app's light/dark theme.
-- iOS widgets show note text, not raw formatting.
-
-## [5.3.1] - 2026-10-13
-
-### Fixed
-- Your chosen sort order is now remembered between launches.
-
-## [5.3.0] - 2026-10-10
-
-### Added
-- Right-to-left support: Persian, Arabic and Hebrew notes display correctly.
-- Mixed-language notes: each line follows its own direction.
-- Right-to-left checklist items show their checkbox on the right.
-- Persian and Arabic text uses the bundled Vazirmatn font.
-- Tapping a reminder notification now opens its note.
-- App Lock now locks again after 30 seconds away.
-- Android: App Lock hides notes in recent apps, blocks screenshots.
-
-### Changed
-- With App Lock or encryption, reminders hide note titles.
-- Web: clearer that encryption covers cloud notes and images only.
-- Checklists: ticked items now slide down instead of jumping.
-- Sync conflict: "Merge" turns on App Lock only when needed.
-
-### Fixed
-- A failed sync merge no longer loses local notes.
-- Notes deleted during a sync no longer come back.
-- Labels changed during a sync are no longer lost.
-- Google Drive: "Keep Local" with no notes leaves cloud untouched.
-- Notes in the Bin no longer get restored by mistake.
-- Your last edit is saved when you switch apps.
-- Removing a photo always deletes the one you tapped.
-- Unreadable photos show a placeholder you can remove.
-- Archiving a photo-only note no longer bins it.
-- Converting a list to text keeps text in angle brackets.
-- Security: converting text to a list ignores embedded code.
-- Older devices: closed notes no longer disappear from the grid.
-- Undoing an AI edit is no longer reverted by sync.
-- Undoing an AI label rename or delete now fully works.
-- Imported notes are now sanitised before saving.
-- Cloud sync files can no longer reach other app files.
-- MCP server: token file is readable only by you.
-- MCP server: reports its real version to AI apps.
-- Sync: an interrupted "Keep Local" finishes on next sync.
-- Web: label names are no longer sent to analytics.
-- Checklists: dragging items now works on touchscreens.
-- Checklists: moving an item no longer indents it by accident.
-- Checklists: un-indenting a sub-item leaves the others in place.
-
-## [5.2.0] - 2026-10-7
-
-### Changed
-- Android app launch: notes appear 1-2.5s (40-60%) faster.
-- Implemented Material 3 Expressive interface design.
-
-## [5.1.0] - 2026-10-05
-
-### Added
-- F-Droid release: a GMS-free build, alongside the existing Play Store build.
-
-### Changed
-- Removed the unused Facebook SDK from the Android app.
-- F-Droid build has no Google sign-in code, and is smaller.
-- Reproducible release builds, so F-Droid matches the GitHub APK.
-- Smaller app: lots of unused code removed.
-- Theme now follows system light/dark changes instantly.
-- Smoother dialog and menu animations.
-- Toggle switches are easier to see.
-
-### Fixed
-- Repeating reminders now fire at the right time.
-- Custom repeats (e.g. every 3 days) now work.
-- Monthly reminders on the 31st no longer drift.
-- Web: reminders missed while closed show when you return.
-- Web: reminders set weeks ahead no longer fire instantly.
-- Exports now include note images.
-- Importing Keep and Markdown files together imports both.
-- Import now tells you how many files were skipped.
-- Huge imports show an error instead of freezing.
-- Widget checkbox taps no longer lost while the app loads.
-- Crashes on older Android devices fixed.
-- Google Drive: deleting cloud data keeps your other files.
-- Google Drive: clearer message when permission is missing.
-- Google Drive: a failed download can't overwrite your cloud key.
-- OneDrive: disconnecting now fully signs you out.
-- AI-written notes are now sanitised before saving.
-
-## [5.0.3] - 2026-09-24
-
-### Added
-- Ko-fi donate button added to Settings.
-- The sync button briefly turns green with a "Synced" tick after a successful sync.
-- Pasting multi-line text into a checklist item splits it into one item per line.
-- Text in a checklist that isn't a list item is now shown, with a "Make item" button to turn it into one.
-
-### Fixed
-- Blank lines and stray text in a checklist are no longer deleted when you open the note.
-- Text notes are no longer marked as edited just by opening them.
-- Line breaks from keyboards that don't send Enter now start a new item instead of hiding text.
-- Sub-items now stay under their own parent after being ticked and unticked.
-- Deleting or ticking an item no longer takes another item's sub-items with it.
-- Ticking an item and unticking it again is now saved.
-- Notes with a repeating reminder are no longer marked as edited every time the app starts.
-- Checklists with ticked items no longer reorder themselves when you tick something.
-- "1 checked items" now reads "1 checked item".
-
-## [5.0.2] - 2026-09-21
-
-### Added
-- Pinned notes now appear in their own "Pinned" section at the top of the list, separate from your other notes.
-- Web: In checklists, arrow keys now move between items instead of just within one.
-- Added "Undo" button to "Note moved to Bin" and new "Note moved to Archive" toast notification.
-
-### Fixed
-- Web: Long notes no longer get squeezed into a small scrolling box when opened — the editor now grows to fit the note, up to 90% of the screen.
-- Bold text in notes is now visible in dark mode.
-- Opening a checklist note no longer silently rewrites its content — an untouched note is never marked as edited.
-- Cloud sync: notes are no longer lost when merging with a cloud account that uses a different encryption key.
-
-## [5.0.1] - 2026-09-14
-
-### Added
-- Bold, italic and underline formatting for note text, via the new formatting button in the editor toolbar.
-- Notes can be written straight from the list on th eweb app, without opening the editor.
-- Labels are now shown below the content when editing a note.
-
-### Changed
-- Closing a note after editing it now syncs your changes to the cloud straight away, instead of after 30 seconds.
-
-### Fixed
-- Checkbox ticks made in a widget now appear in the app.
-- Ticking a checkbox now updates every widget showing that note, not just the one you tapped.
-- Widget previews in the widget picker now show a proper preview instead of an empty widget.
-- The single-note widget's note picker no longer shows raw HTML tags and `- [ ]` markers in note previews.
-- The editor toolbar no longer sits under the Android gesture bar.
-- Pressing Enter inside checklist items now splits them or creates blank items, and Backspace at the start merges them back into the previous item.
-- Checklist items with nested sub-items can now be indented under a preceding item.
-- Typing after pasting or writing a link no longer traps newly typed text inside the link.
-- Links in titles and checklist items now recognize `www.` addresses and properly ignore trailing punctuation.
-- Note previews on the notes list are now sanitised before display.
-- The app no longer fails to open if its saved list of labels becomes corrupted.
-- The "Disable Encryption" warning now correctly describes what happens to your notes on this device and in the cloud.
-- The "page not found" screen now follows your light or dark theme.
-
-## [5.0.0] - 2026-09-08
-
-### Added
-- **AI assistant access (experimental).** Let AI tools like Claude Desktop or ChatGPT search, create and edit your notes via MCP. Off by default, desktop browsers only, every change undoable. See [MCP.md](https://github.com/HotshotJacko1/Open-Keep/blob/main/MCP.md).
-- **Note colours.** A palette button in the editor offers eleven colours that tint the note in your list and while open. Colour syncs across devices and survives export/re-import.
-- **Note size limits.** Titles up to 1,000 characters, text notes up to 20,000 characters, lists up to 1,000 items of 2,000 characters each. You're stopped at the limit — nothing is lost silently.
-- Exported notes now include labels, pinned/archived state, and original dates. Re-importing restores all of it.
-
-### Fixed
-- **Notes could not be created on some older devices.** Note and image IDs are now generated using an API that older system WebViews support.
-- **Importing .md files now works.** Choosing Markdown files had failed with "No supported import format detected" since 4.3.0.
-- Imported notes keep their line breaks instead of paragraphs running together into one block.
-- A stray .json file alongside .md files in a folder or zip no longer causes every .md file to be skipped.
-
-## [4.4.1] - 2026-08-30
-
-### Changed
-- Google Drive sign-in on the web now lasts, matching the mobile apps.
-
-### Fixed
-- Resetting a forgotten PIN now also clears the App Lock PIN, so it can't silently reuse the old one.
-- The "Reset & Delete All" warning now correctly describes which data and providers are affected.
-- Text notes and list notes now use the same body text size on phones.
-- Note text no longer grows larger than the note title on wide screens.
-
-## [4.4.0] - 2026-08-21
-
-### Added
-- Links in note titles and bodies are now clickable, including inside list items.
-
-### Changed
-- Google Drive sign-in now lasts; the app no longer asks you to sign in again roughly every hour.
-- The app starts noticeably faster with Google Drive sync on; folder locations are remembered between launches.
-- If the app can't open your notes, it shows an on-screen message and pauses cloud sync instead of an empty list.
-
-### Fixed
-- **Notes disappearing.** Refreshing a home screen widget could close the notes database mid-session, silently dropping saves. Fixed.
-- **Cloud sync no longer deletes notes it can't read.** A read failure now stops the sync instead of treating it as "no notes".
-- "Merge Both Together" no longer deletes notes if the merge fails partway through.
-- "Keep Local (Overwrites Cloud)" refuses to run when there are no local notes, preventing accidental cloud wipe.
-- A temporary network error is no longer mistaken for an empty cloud, preventing orphaned duplicate files in Drive.
-- Note images no longer disappear a few seconds after being added.
-- Moving to a new device no longer restores a partial database the app can't open.
-- A one-off keystore failure no longer permanently destroys encryption keys; the app reports the error instead.
-- Google Drive sync connection errors on Android are fixed.
-- The note editor title field is no longer over-tall; title text is readable in light mode on web.
-
-## [4.3.0] - 2026-08-14
-
-### Added
-- Sidebar width is now remembered between sessions.
-
-### Changed
-- Encryption is now optional, enabling a simpler and faster cloud sync experience.
-- Feedback pop-up now asks for reviews and plays confetti.
-- Toast notifications follow the app's own theme setting rather than the device theme.
-- Google Keep and Markdown importing rebuilt around a shared import manager.
-- "Later today" reminders are only offered when that time is still in the future.
-
-### Fixed
-- OneDrive stability improvements.
-- Various bug fixes/improvements.
-- OneDrive no longer overwrites cloud notes with an empty list if a download fails.
-- Repeating reminders now roll forward to the next occurrence instead of stopping after a missed one.
-- Long-pressing a note that disappears mid-press no longer leaves the press active.
-- Cloud sync image restore now validates image names before writing.
-- Note content is no longer written to the debug console.
-- Settings toggle buttons now show the correct selected state.
-
-## [4.2.0] - 2026-07-03
-
-### Added
-- Widgets
-  - "New note" widget: quickly create text and list notes from the home screen.
-  - "Single note" widget: pin a specific note or list to your home screen.
-  - "Note collection" widget: view a set of notes or all notes on your home screen.
-
-### Changed
-- Early access dialog no longer appears on first launch.
-
-## [4.1.1] - 2026-06-26
-
-### Added
-- Long-pressing a note shows its file info and metadata.
-
-### Changed
-- Top bar menu items are easier to see; less-used actions are behind a dropdown.
-- Notification permission is now requested only when the user sets a reminder.
-
-### Fixed
-- Deleting a parent list item now also deletes its child items.
-- Improved cloud sync.
-- Setting up cloud sync no longer re-asks for the PIN if it matches the local one.
-- Swipe-to-sync is fixed.
-- Notes deleted then quickly re-fetched from an in-progress sync no longer reappear.
-- Scrolling of long notes improved.
-
-## [4.1.0] - 2026-06-11
-
-### Added
-- Sort button in the top bar to sort notes by Recent or Alphabetically.
-- Layout button in the top bar to switch between grid and card list view.
-
-## [4.0.0] - 2026-06-09
-
-### Added
-- Apple App Store release.
-
-### Fixed
-- Fixed favicon on the web version.
-- Auto-sync notifications are now silent.
-- Fixed Google Drive sync on the web version.
-- Notes now show tiering on the home screen.
-- Ticked items are now shown at the bottom of notes on the home screen.
-
-## [3.0.0] - 2026-06-05
-
-### Added
-- Web version released at [app.openkeep.net](https://app.openkeep.net).
-
-### Changed
-- Notes sync on launch, on resume from background, and 30 seconds after the last edit.
-- Pin colour changed to gold; pin stays visible when a note is pinned.
-- Column count on large screens is now responsive.
-
-## [2.1.1] - 2026-05-29
-
-### Added
-- Missing icons added to Settings buttons.
-
-### Fixed
-- Welcome screen now visible when using a large font size.
-- Fixed Google Drive sync.
-- Fixed link text colour in dark mode.
-- Long words and URLs now wrap correctly on note cards.
-
-## [2.1.0] - 2026-05-21
-
-### Added
-- App is now open source under AGPLv3.
-- Prepared for F-Droid release.
-- Feedback component added; appears occasionally to ask for feedback.
-- Anonymous Supabase auth added to count active users and time feedback prompts. No personal data collected.
-
-### Fixed
-- Empty note lists no longer change to text lists.
-- Label dialog now closes correctly when a note is open.
-
-## [2.0.2] - 2026-05-18
-
-### Fixed
-- Parent list items can no longer be indented.
-- Fixed a Google Drive sync setup issue.
-
-## [2.0.1] - 2026-05-09
-
-### Changed
-- Passcode dialog now opens the on-screen keyboard automatically.
-
-### Fixed
-- Biometrics now work when passcode is disabled; enabling biometrics also enables passcode as a backup.
-- Swipe-down-to-sync now updates the last synced time in the cloud sync dialog.
-
-## [2.0.0] - 2026-05-08
-
-### Added
-- Reminders, including recurring options (daily, weekly, monthly, yearly).
-- List item indenting.
-- Reddit link.
-
-### Changed
-- Checked list items are now expanded by default.
-
-### Fixed
-- Open and close animations on the changelog dialog.
-- App version now updates correctly in Settings.
-
-## [1.0.2] - 2026-05-05
-
-### Added
-- Checked items in list notes are now collapsible.
-
-### Changed
-- Checked items are grouped at the bottom of the list, below the input field.
-- Backspace on an empty list item deletes it and moves focus to the previous item.
-- The last empty item is removed when a list note is closed.
-
-## [1.0.1] - 2026-05-01
-
-### Added
-- Welcome dialog on first launch explaining early access.
-
-### Changed
-- Google Keep migration dialog no longer appears on first launch.
-
-### Fixed
-- Empty list notes are no longer saved.
-
-## [1.0.0] - 2026-04-29
-
-### Added
-- Initial release of Open Keep on Google Play Store.
+### English
+
+#### Added
+- **Passwordless Authentication (Passkey + Email OTP)**: Primary WebAuthn/FIDO2 Passkey sign-in (`@simplewebauthn/server`, Conditional UI, Signal API sync) with 6-digit Email OTP fallback and 3-tier mail failover (AWS SES SMTP → AWS Mail Manager SMTP → Resend API).
+- **Invite-Only Family Management (Cloudflare D1)**: `ADMIN_EMAIL` bootstrap, email & shareable invite links, invite revocation, and member enable/disable controls.
+- **Dual-Space R2 Cloud Vault**: Isolated `personal` (`users/{userId}/...`) and shared `family` (`shared/family/...`) vaults with TopBar segmented switcher (`Personal` / `Family`) and compact bottom-left space info popover.
+- **Bilingual Localization & Typography**: One-click `繁體中文` / `English` toggle before and after login, complete 734-string `zh-TW` translation, bundled `JetBrains Mono` font, and unified `16px` (`12pt`) minimum font floor.
+- **Keyboard Shortcuts, WebMCP & Personal LLM API**: Full shortcut suite (`C`, `L`, `D`, `/`, `Cmd/Ctrl+K`, `Shift+S`, `A`, `V`, `Cmd/Ctrl+Shift+S`, `?`), native WebMCP browser tools, and scoped revocable Bearer API tokens (`888k_...`) for `/api/agent/v1/*`, `/SKILL.md`, `/llms.txt`, and `/llms-full.txt`.
+- **Multi-Provider AI Gateway**: 4-layer ordered fallback chain supporting Cloudflare Workers AI (`env.AI`) and OpenAI-compatible endpoints, single-note AI hashtag generation, live model discovery, and grounded note Q&A.
+- **SEO, Custom Domain & Install Guide**: Bound `keep.david888.com`, added `public/og-image.png`, Open Graph / Twitter / JSON-LD metadata, `docs/screenshots/`, and `AI_INSTALL_GUIDELINE.md`.
+
+#### Hardened
+- Strengthened R2 conditional writes/deletes (`If-Match` + atomic tombstones), cross-tab space/account switch barriers, strict `userId`/`space` checks, atomic OTP cooldowns, SMTP socket timeout cleanup, SSRF host allowlisting (`KNOWN_LLM_HOSTS` / `ALLOWED_LLM_HOSTS`, port 443, no redirects), and prompt-injection context boundaries.
+
+### 繁體中文
+
+#### 新增（Added）
+- **無密碼認證系統（Passkey 為主 + Email OTP 為輔）**：以 WebAuthn/FIDO2 Passkey（支援 Conditional UI 與 Signal API 同步）為主、6 位數 Email 驗證碼為輔，搭配三層寄信自動備援（AWS SES SMTP → AWS Mail Manager SMTP → Resend API）。
+- **家庭成員邀請制（Cloudflare D1）**：支援 `ADMIN_EMAIL` 初始化管理員、Email 或分享連結邀請家人、撤銷邀請與停用／啟用成員。
+- **個人／家庭共享雙空間 R2 雲端同步**：嚴格隔離之 `personal`（`users/{userId}/...`）與共享 `family`（`shared/family/...`）空間，頂部雙分頁切換器與左下角低調空間說明彈窗。
+- **雙語切換與字體排印最佳化**：登入前後皆支援一鍵切換 `繁體中文` / `English`，補齊全部 734 筆介面繁中翻譯，本地打包 `JetBrains Mono` 並統一全站可讀文字最小下限為 `16px`（`12pt`）。
+- **鍵盤快捷鍵、WebMCP 與個人 LLM 授權**：完整快捷鍵（`C`、`L`、`D`、`/`、`⌘K`、`⇧S`、`A`、`V`、`⌘⇧S`、`?`）、瀏覽器原生 WebMCP 工具，以及限定權限與空間之 Bearer API Token（`888k_...`）與 `/api/agent/v1/*`、`/SKILL.md`、`/llms.txt`、`/llms-full.txt`。
+- **多節點 AI 閘道**：支援 Cloudflare Workers AI（`env.AI`）與任意 OpenAI 相容 API 之 4 層自動備援鏈、動態取得模型清單、單篇 AI Hashtag 與筆記內容問答助手。
+- **SEO、自訂網域與部署指南**：綁定 `keep.david888.com`，新增 `public/og-image.png`、Open Graph / JSON-LD 標籤、4 張高解析度截圖與 `AI_INSTALL_GUIDELINE.md`。
+
+#### 安全與穩定性強化（Hardened）
+- 加固 R2 條件寫入/刪除（強制 `If-Match` 與原子 tombstone 替換）、跨分頁切換 barrier、嚴格 `userId`/`space` 驗證、原子 OTP 冷卻與防列舉、SMTP 逾時 Socket 清理、AI Gateway SSRF 白名單（僅限 HTTPS 443 與禁止重導向）與 Prompt Injection 隔離邊界。

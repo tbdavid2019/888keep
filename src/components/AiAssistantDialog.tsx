@@ -183,15 +183,6 @@ const AiAssistantDialog: React.FC<AiAssistantDialogProps> = ({ isOpen, onClose, 
               <RefreshCw className="h-3 w-3" />
               {t("Generate a new token")}
             </button>
-            <a
-              href="https://github.com/HotshotJacko1/Open-Keep/releases/latest"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="self-start inline-flex items-center gap-1 text-xs text-muted-foreground hover:underline"
-            >
-              <ExternalLink className="h-3 w-3" />
-              {t("Get the extension and setup guide")}
-            </a>
           </div>
 
           <div className="flex flex-col gap-4">

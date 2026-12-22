@@ -5,16 +5,14 @@ import { LEGAL_DOCS, type LegalDocId } from "@/lib/legal";
 import LegalDocument from "@/components/LegalDocument";
 
 /**
- * The public privacy policy and terms of use at app.openkeep.net/privacy and /terms, linked from the
- * store listings. main.tsx renders it in place of the app, so reading the policy doesn't sign the
- * visitor in anonymously, open the notes database or show the lock screen.
+ * Public privacy policy and terms of use pages (/privacy and /terms).
  */
 const Legal = ({ docId }: { docId: LegalDocId }) => {
   const doc = LEGAL_DOCS[docId];
   const other = LEGAL_DOCS[docId === "privacy" ? "terms" : "privacy"];
 
   useEffect(() => {
-    document.title = `${doc.title} – Open Keep`;
+    document.title = `${doc.title} – 888keep`;
   }, [doc.title]);
 
   return (
@@ -24,8 +22,8 @@ const Legal = ({ docId }: { docId: LegalDocId }) => {
           <LegalDocument doc={doc} />
           <p className="mt-10 flex flex-wrap gap-x-6 gap-y-2 text-sm">
             <a className="text-brand underline" href={`/${other.id}`}>{other.title}</a>
-            <a className="text-brand underline" href="https://openkeep.net/">openkeep.net</a>
-            <a className="text-brand underline" href="/">Open the web app</a>
+            <a className="text-brand underline" href="https://keep.david888.com/">keep.david888.com</a>
+            <a className="text-brand underline" href="/">Open 888keep</a>
           </p>
         </div>
       </div>

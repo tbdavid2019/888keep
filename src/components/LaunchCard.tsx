@@ -15,7 +15,8 @@ import {
   recordLaunch,
   snoozeLaunchPrompt,
 } from "@/lib/launch-prompts";
-import { isUsageReportingEnabled } from "@/lib/build-flavor";
+import { isUsageReportingEnabled, isSelfHosted } from "@/lib/build-flavor";
+import { getRuntimeConfig } from "@/lib/runtime-config";
 import { submitFeedback } from "@/lib/usage-reporting";
 import { isPlayBillingAvailable } from "@/lib/play-billing";
 import {
@@ -38,12 +39,13 @@ let checkedPurchases = false;
 const pickLaunchCard = (): LaunchCardKind => {
   if (launchCard === undefined) {
     const now = Date.now();
+    const selfHosted = isSelfHosted || Boolean(getRuntimeConfig().authEnabled);
     let card: LaunchCardKind = shouldShowUpdateNotice(__APP_VERSION__) ? "update" : null;
-    // Self-hosted builds have nowhere to send feedback.
-    if (isUsageReportingEnabled && recordLaunch(FEEDBACK_PROMPT, now, card === null)) card = "feedback";
+    // Self-hosted builds have nowhere to send feedback or upstream Ko-fi prompts.
+    if (!selfHosted && isUsageReportingEnabled && recordLaunch(FEEDBACK_PROMPT, now, card === null)) card = "feedback";
     // Supporters aren't asked; their launches still count, in case they stop.
-    const canAskForSupport = card === null && canLinkToKofi() && !readCachedEntitlements().supporter;
-    if (recordLaunch(SUPPORT_PROMPT, now, canAskForSupport)) card = "support";
+    const canAskForSupport = !selfHosted && card === null && canLinkToKofi() && !readCachedEntitlements().supporter;
+    if (!selfHosted && recordLaunch(SUPPORT_PROMPT, now, canAskForSupport)) card = "support";
     launchCard = card;
   }
   return launchCard;

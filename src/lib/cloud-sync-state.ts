@@ -38,7 +38,13 @@ export const getCloudSyncState = (provider: CloudSyncProvider): boolean => {
 };
 
 const LOCAL_DIRTY_STORAGE_KEY = "888keep-has-local-edits";
+const LOCAL_DIRTY_CHANGED_EVENT = "888keep-local-dirty-changed";
 const dirtyStorageKey = (space?: VaultSpace) => spaceScopedKey(LOCAL_DIRTY_STORAGE_KEY, space);
+
+const emitLocalDirtyChanged = (space: VaultSpace): void => {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(new CustomEvent(LOCAL_DIRTY_CHANGED_EVENT, { detail: { space } }));
+};
 let syncSessionEpoch = 0;
 let syncSessionAbortController = new AbortController();
 let postSwitchCompletedEpoch: number | null = null;
@@ -73,6 +79,7 @@ export const markLocalVaultDirty = (space: VaultSpace = getStoredVaultSpace()): 
     } catch {
         dirtyStorageFailedBySpace.set(space, true);
     }
+    emitLocalDirtyChanged(space);
     return token;
 };
 
@@ -96,6 +103,7 @@ export const resetLocalVaultDirty = (space: VaultSpace = getStoredVaultSpace()):
     } catch {
         // Ignored during barriered cache teardown
     }
+    emitLocalDirtyChanged(space);
 };
 
 /** Clear local dirty state for `space` only when the shared dirty token still matches `expectedToken`. */
@@ -119,6 +127,7 @@ export const clearLocalVaultDirtyIfClean = (
     } catch {
         dirtyStorageFailedBySpace.set(space, true);
     }
+    emitLocalDirtyChanged(space);
 };
 
 /** Mark that a space switch just pulled the target cloud vault so only that remount skips duplicate startup sync. */
@@ -197,4 +206,28 @@ export const useCloudSyncState = (provider: CloudSyncProvider): boolean => {
     }, [provider]);
 
     return isSyncing;
+};
+
+/** Reactive indicator of whether `space` holds local edits waiting to sync to cloud. */
+export const useLocalVaultDirty = (space: VaultSpace = getStoredVaultSpace()): boolean => {
+    const [isDirty, setIsDirty] = useState<boolean>(() => hasLocalVaultDirty(space));
+
+    useEffect(() => {
+        const refresh = () => setIsDirty(hasLocalVaultDirty(space));
+        refresh();
+        const key = dirtyStorageKey(space);
+        const onStorage = (event: StorageEvent) => {
+            if (event.key === null || event.key === key) {
+                refresh();
+            }
+        };
+        window.addEventListener(LOCAL_DIRTY_CHANGED_EVENT, refresh);
+        window.addEventListener("storage", onStorage);
+        return () => {
+            window.removeEventListener(LOCAL_DIRTY_CHANGED_EVENT, refresh);
+            window.removeEventListener("storage", onStorage);
+        };
+    }, [space]);
+
+    return isDirty;
 };

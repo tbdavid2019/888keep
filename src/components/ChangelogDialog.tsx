@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Sparkles, ArrowLeft } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useVaultLocale } from "@/lib/vault-i18n";
 
 interface ChangelogDialogProps {
   /** Controlled open state; omit to let the built-in "What's New" button drive it. */
@@ -22,13 +23,13 @@ interface ChangelogDialogProps {
 }
 
 const ChangelogDialog: React.FC<ChangelogDialogProps> = ({ open, onOpenChange, showTrigger = true }) => {
+  const { locale } = useVaultLocale();
   const [internalOpen, setInternalOpen] = useState(false);
   const isOpen = open ?? internalOpen;
   const setIsOpen = (next: boolean) => {
     if (open === undefined) setInternalOpen(next);
     onOpenChange?.(next);
   };
-  // null while loading. The change log itself is English only.
   const [changelogContent, setChangelogContent] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -74,7 +75,7 @@ const ChangelogDialog: React.FC<ChangelogDialogProps> = ({ open, onOpenChange, s
             {changelogContent === null ? (
               <p className="text-text-primary">{loadFailed ? t("Failed to load changelog.") : t("Loading...")}</p>
             ) : (
-              <div dir="ltr" lang="en" className="prose dark:prose-invert max-w-none text-start
+              <div dir="ltr" lang={locale === "zh-TW" ? "zh-Hant" : "en"} className="prose dark:prose-invert max-w-none text-start
                 prose-headings:font-bold prose-headings:text-text-primary
                 prose-p:text-text-primary
                 prose-li:text-text-primary">

@@ -6,6 +6,7 @@ import { Rich } from "@/i18n/react";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { getInstallOption, subscribeInstallOption, InstallOption, DESKTOP_APP_URL } from "@/lib/pwa";
+import { getRuntimeConfig } from "@/lib/runtime-config";
 
 /**
  * Settings → App, in desktop browsers. On Windows and Linux it offers the
@@ -19,12 +20,16 @@ const InstallAppSettings = () => {
 
     useEffect(() => subscribeInstallOption(() => setOption(getInstallOption())), []);
 
+    const isSelfHostedVault = Boolean(getRuntimeConfig().authEnabled);
+    const offerDesktopDownload = Boolean(option?.desktopApp && !isSelfHostedVault);
+
     if (!option) return null;
+    if (!offerDesktopDownload && !option.install && !option.safari) return null;
 
     return (
         <div className="flex flex-col gap-2 mt-4">
             <Label>{t("App")}</Label>
-            {option.desktopApp && (
+            {offerDesktopDownload && option.desktopApp && (
                 <Button
                     variant="outline"
                     onClick={() => window.open(DESKTOP_APP_URL[option.desktopApp!], "_blank")}
@@ -34,7 +39,7 @@ const InstallAppSettings = () => {
                     {option.desktopApp === "linux" ? t("Get the Linux App") : t("Get the Windows App")}
                 </Button>
             )}
-            {option.install && (option.desktopApp ? (
+            {option.install && (offerDesktopDownload ? (
                 <Button
                     variant="link"
                     onClick={() => void option.install?.()}

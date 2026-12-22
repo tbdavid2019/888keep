@@ -19,6 +19,8 @@ import { useDropbox } from "@/hooks/use-dropbox";
 import { useCfVault } from "@/hooks/use-cf-vault";
 import { useVaultAuth } from "@/context/vault-auth-provider";
 import { useVaultLocale } from "@/lib/vault-i18n";
+import { useLocalVaultDirty } from "@/lib/cloud-sync-state";
+import { awaitPendingWrites } from "@/lib/pending-writes";
 import { getRuntimeConfig } from "@/lib/runtime-config";
 import AccountDialog from "@/components/AccountDialog";
 import LlmAssistantDialog from "@/components/LlmAssistantDialog";
@@ -115,6 +117,7 @@ const TopBar: React.FC<TopBarProps> = ({
 
     const [justSynced, setJustSynced] = React.useState(false);
     const justSyncedTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const hasLocalPendingChanges = useLocalVaultDirty(activeSpace);
 
     React.useEffect(() => {
         return () => {
@@ -127,6 +130,7 @@ const TopBar: React.FC<TopBarProps> = ({
 
     const handleSync = async () => {
         if (!activeService) return;
+        await awaitPendingWrites();
         const result = await activeService.sync();
         if (result && result.status === "conflict" && "cloudPayload" in result) {
             window.dispatchEvent(
@@ -147,6 +151,13 @@ const TopBar: React.FC<TopBarProps> = ({
 
     const isWeb = Capacitor.getPlatform() === "web";
     const showSyncButton = isWeb && activeService;
+    const showPendingSyncDot = Boolean(
+        showSyncButton &&
+        hasLocalPendingChanges &&
+        !activeService?.isSyncing &&
+        !justSynced &&
+        !isTokenExpired(activeService),
+    );
 
     return (
         <div className={cn("flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 pt-[calc(0.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] border-b bg-background sticky top-0 z-50", className)}>
@@ -248,12 +259,13 @@ const TopBar: React.FC<TopBarProps> = ({
                     size="sm"
                     onClick={handleSync}
                     disabled={activeService.isSyncing}
-                    aria-label={t("Sync")}
-                    title={t("Sync")}
+                    aria-label={showPendingSyncDot ? tVault("topbar.syncPending") : t("Sync")}
+                    title={showPendingSyncDot ? tVault("topbar.syncPending") : t("Sync")}
                     className={cn(
-                        "flex-shrink-0 justify-center text-muted-foreground transition-colors duration-md3-short4 ease-md3-standard px-2 md:px-3",
+                        "relative flex-shrink-0 justify-center text-muted-foreground transition-colors duration-md3-short4 ease-md3-standard px-2 md:px-3",
                         isTokenExpired(activeService) && "bg-warning hover:bg-warning/90 text-warning-foreground",
                         justSynced && "bg-success hover:bg-success text-success-foreground",
+                        showPendingSyncDot && "text-foreground",
                     )}
                 >
                     {activeService.isSyncing ? (
@@ -262,6 +274,12 @@ const TopBar: React.FC<TopBarProps> = ({
                         <Check className="h-4 w-4 md:me-1.5" />
                     ) : (
                         <CloudSync className="h-4 w-4 md:me-1.5" />
+                    )}
+                    {showPendingSyncDot && (
+                        <span
+                            aria-hidden="true"
+                            className="absolute top-1.5 end-1.5 h-2 w-2 rounded-full bg-warning ring-2 ring-background"
+                        />
                     )}
                     <span className="hidden md:inline text-base font-medium">
                         {activeService.isSyncing

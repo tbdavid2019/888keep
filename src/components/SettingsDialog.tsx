@@ -24,14 +24,11 @@ import {
   Loader2,
   Shield,
   FileText,
-  Mail,
   ArrowLeft,
   Sparkles,
-  MessageSquare,
   Fingerprint,
   Hash,
   CloudSync,
-  Laptop,
   Type,
   Bot,
   Power,
@@ -48,14 +45,9 @@ import ChangeEncryptionPasswordDialog from "./ChangeEncryptionPasswordDialog";
 import AppLockDialog from "./AppLockDialog";
 import GoogleKeepMigrationGuide from "./GoogleKeepMigrationGuide";
 import ChangelogDialog from "./ChangelogDialog";
-import LegalDialog from "./LegalDialog";
 import DesktopStartupSettings from "./DesktopStartupSettings";
 import CheckForUpdatesButton from "./CheckForUpdatesButton";
 import InstallAppSettings from "./InstallAppSettings";
-import SupportDialog from "./SupportDialog";
-import { isPlayBillingAvailable } from "@/lib/play-billing";
-import { KOFI_URL, canLinkToKofi } from "@/lib/launch-prompts";
-import kofiLogo from "@/Assets/kofi-logo.png";
 import EnableEncryptionDialog from "./EnableEncryptionDialog";
 import DisableEncryptionDialog from "./DisableEncryptionDialog";
 import { useSession } from "@/context/session-provider";
@@ -64,7 +56,7 @@ import JSZip from "jszip";
 import { saveFile } from "@/lib/save-file";
 import { showSuccess, showError } from "@/utils/toast";
 import { Capacitor } from "@capacitor/core";
-import { desktopOs, isDesktopApp } from "@/lib/platform";
+import { isDesktopApp } from "@/lib/platform";
 import { getRuntimeConfig } from "@/lib/runtime-config";
 import { getDesktopInfo, quitDesktopApp } from "@/lib/desktop-info";
 import { getWidgetTheme, setWidgetTheme, type WidgetTheme } from "@/lib/widget-options";
@@ -75,8 +67,6 @@ import { ImportManager } from "@/utils/import-manager";
 import { addNotesToZip } from "@/utils/note-export";
 import { ImportInput, ImportInputFile } from "@/types/import";
 import { App } from "@capacitor/app";
-import { Device } from "@capacitor/device";
-import { supabase } from "@/integrations/supabase/client";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { ENCRYPTION_CHANGED_EVENT, isEncryptionEnabled as readEncryptionEnabled, isPinKeyEnabled } from "@/lib/pin";
 
@@ -133,7 +123,6 @@ const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose, notes,
   const { session } = useSession();
   const user = session?.user;
   const [appVersion, setAppVersion] = useState<string>("...");
-  const [pinCode, setPinCode] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isDesktopApp()) return;
@@ -145,27 +134,12 @@ const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose, notes,
   }, []);
 
   useEffect(() => {
-    const fetchPin = async () => {
-      if (user?.id) {
-        const { data, error } = await supabase
-          .from('open_keep_user_entitlements')
-          .select('pin_code')
-          .eq('user_id', user.id)
-          .single();
-        if (data && data.pin_code) {
-          setPinCode(data.pin_code.toString());
-        } else if (error && error.code !== 'PGRST116') {
-          console.error('Error fetching pin:', error);
-        }
-      }
-    };
     if (isOpen) {
-      fetchPin();
       // eslint-disable-next-line react-hooks/set-state-in-effect -- refreshes settings state from storage each time the dialog opens (intentional)
       setIsEncryptionEnabled(readEncryptionEnabled());
       setHasDevicePin(isPinKeyEnabled());
     }
-  }, [user?.id, isOpen]);
+  }, [isOpen]);
 
   // A sync conflict choice can turn encryption on or off while Settings is open.
   useEffect(() => {
@@ -340,7 +314,7 @@ const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose, notes,
 
       await addNotesToZip(zip, exportableNotes);
 
-      const filename = `open-keep-export-${new Date().toISOString().split('T')[0]}.zip`;
+      const filename = `888keep-export-${new Date().toISOString().split('T')[0]}.zip`;
 
       if (Capacitor.isNativePlatform()) {
         const contentBase64 = await zip.generateAsync({ type: "base64" });
@@ -382,38 +356,6 @@ const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose, notes,
       setIsExporting(false);
     }
   };
-
-  const handleFeedbackEmail = async () => {
-    try {
-      const platformString = isDesktopApp() ? `${desktopOs()}-desktop` : Capacitor.getPlatform();
-      const isNative = Capacitor.isNativePlatform();
-      const info = isNative ? await Device.getInfo() : null;
-      const appInfo = isNative ? await App.getInfo() : null;
-      // The email stays English: the developer reads it.
-      const subject = "Open Keep App";
-      const emailRecipient = "jack@openkeep.net";
-
-      const emailBody = `Platform: ${platformString}
-Device make: ${info?.manufacturer || 'Unknown'}
-Device model: ${info?.model || 'Unknown'}
-App version: ${appInfo?.version || (isDesktopApp() ? __APP_VERSION__ : 'Web')}
-PIN code: ${pinCode || 'Not set'}`;
-
-      const mailtoUrl = `mailto:${emailRecipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailBody)}`;
-
-      // Copy to clipboard
-      await navigator.clipboard.writeText(emailRecipient);
-      showSuccess(t("Email address copied to clipboard"));
-
-      // Open mail client
-      window.location.href = mailtoUrl;
-    } catch (error) {
-      console.error("Feedback error:", error);
-      // Fallback if device info fails
-      window.location.href = "mailto:jack@openkeep.net?subject=Open%20Keep%20App";
-    }
-  };
-
 
   const isSelfHostedVault = Boolean(getRuntimeConfig().authEnabled);
 
@@ -696,61 +638,7 @@ PIN code: ${pinCode || 'Not set'}`;
                 </div>
               </a>
               <ChangelogDialog />
-              {!isSelfHostedVault && (
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={handleFeedbackEmail}
-                    className="w-full justify-start"
-                  >
-                    <Mail className="h-4 w-4 me-2" />{" "}{t("Feedback, Suggestions, & Support")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => window.open("https://www.reddit.com/r/OpenKeep/", "_blank")}
-                    className="w-full justify-start"
-                  >
-                    <MessageSquare className="h-4 w-4 me-2" />{" "}{t("Join the Reddit Community")}
-                  </Button>
-                  {/* Play's payments policy: in the Play build, support goes through Play Billing. */}
-                  {isPlayBillingAvailable() ? (
-                    <SupportDialog />
-                  ) : canLinkToKofi() && (
-                    <Button
-                      variant="outline"
-                      onClick={() => window.open(KOFI_URL, "_blank")}
-                      className="w-full justify-start"
-                    >
-                      <img
-                        src={kofiLogo}
-                        alt="Ko-fi"
-                        className="h-4 w-4 me-2 object-contain"
-                      />
-                      {t("Donate to Support the Project")}
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    onClick={() => window.open("https://openkeep.net/", "_blank")}
-                    className="w-full justify-start"
-                  >
-                    <Laptop className="h-4 w-4 me-2" />{" "}{t("Website")}
-                  </Button>
-                  <LegalDialog docId="privacy" />
-                  <LegalDialog docId="terms" />
-                </>
-              )}
             </div>
-
-            {/* Supabase User PIN */}
-            {pinCode && (
-              <div className="flex items-center justify-between mt-4">
-                <Label className="text-sm font-medium">{t("PIN Code")}</Label>
-                <span className="text-sm font-mono font-semibold tracking-widest text-foreground bg-muted px-2 py-1 rounded">
-                  {pinCode}
-                </span>
-              </div>
-            )}
 
             {!isSelfHostedVault && (
               <>
