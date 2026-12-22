@@ -8,7 +8,7 @@
 import { Extension } from "@tiptap/react";
 import Link from "@tiptap/extension-link";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { findDetectedUrlsInText } from "@/lib/url-detect";
 import { getDetectUrlsEnabled } from "@/lib/url-detection-setting";
@@ -53,7 +53,7 @@ export const LINK_OPTIONS = {
 export const AUTO_DETECT_URL_META = "autoDetectUrlChanged";
 export const MARKDOWN_DISPLAY_META = "markdownDisplayChanged";
 const autoDetectPluginKey = new PluginKey<DecorationSet>("autoDetectUrlLinks");
-const markdownDisplayPluginKey = new PluginKey<DecorationSet>("markdownDisplay");
+const markdownDisplayPluginKey = new PluginKey<MarkdownPluginState>("markdownDisplay");
 
 const buildUrlDecorations = (doc: PmNode): DecorationSet => {
   if (!getDetectUrlsEnabled()) return DecorationSet.empty;
@@ -110,9 +110,9 @@ export const AutoDetectUrlLinks = Extension.create({
   },
 });
 
-const MD_HEADING_RE = /^(#{1,6})\s+(.+)$/;
+const MD_HEADING_RE = /^(#{1,6})(\s+)(.+)$/;
 const MD_HR_RE = /^(?:-\s*){3,}$|^(?:\*\s*){3,}$|^(?:_\s*){3,}$/;
-const MD_QUOTE_RE = /^>\s?(.*)$/;
+const MD_QUOTE_RE = /^>(\s?)(.*)$/;
 const MD_UL_RE = /^([-*]\s+)(.+)$/;
 const MD_OL_RE = /^(\d+\.\s+)(.+)$/;
 const MD_FENCE_RE = /^```/;
@@ -153,7 +153,10 @@ const addInlineDecor = (
   }
 };
 
-const buildMarkdownDecorations = (doc: PmNode): DecorationSet => {
+export const buildMarkdownDecorations = (
+  doc: PmNode,
+  activeCursorPos: number | null = null,
+): DecorationSet => {
   if (!getMarkdownDisplayEnabled()) return DecorationSet.empty;
 
   const decorations: Decoration[] = [];
@@ -195,18 +198,30 @@ const buildMarkdownDecorations = (doc: PmNode): DecorationSet => {
     for (const line of lines) {
       const lineText = line.text;
       const trimmed = lineText.trim();
+      const firstRun = line.runs[0];
+      const lastRun = line.runs[line.runs.length - 1];
+      const linePmStart = firstRun ? firstRun.pmStart : null;
+      const linePmEnd = lastRun ? lastRun.pmStart + (lastRun.textEnd - lastRun.textStart) : null;
+      const isActiveLine =
+        activeCursorPos !== null &&
+        linePmStart !== null &&
+        linePmEnd !== null &&
+        activeCursorPos >= linePmStart &&
+        activeCursorPos <= linePmEnd;
+
+      const syntaxClass = isActiveLine ? "text-muted-foreground/50" : "md-live-syntax-hide";
 
       if (MD_FENCE_RE.test(trimmed)) {
         inCodeFence = !inCodeFence;
         addInlineDecor(decorations, line.runs, 0, lineText.length, {
-          class: "font-mono text-xs text-muted-foreground/75",
+          class: isActiveLine ? "font-mono text-xs text-muted-foreground/75" : "md-live-fence-hide",
         });
         continue;
       }
 
       if (inCodeFence) {
         addInlineDecor(decorations, line.runs, 0, lineText.length, {
-          class: "font-mono text-[0.92em] bg-muted/60 rounded px-1",
+          class: "font-mono text-[0.92em] bg-muted/75 rounded px-1",
         });
         continue;
       }
@@ -215,7 +230,7 @@ const buildMarkdownDecorations = (doc: PmNode): DecorationSet => {
 
       if (MD_HR_RE.test(trimmed)) {
         addInlineDecor(decorations, line.runs, 0, lineText.length, {
-          class: "text-muted-foreground/50 tracking-widest",
+          class: isActiveLine ? "text-muted-foreground/60 tracking-widest" : "md-live-hr",
         });
         continue;
       }
@@ -224,16 +239,18 @@ const buildMarkdownDecorations = (doc: PmNode): DecorationSet => {
       const headingMatch = lineText.match(MD_HEADING_RE);
       if (headingMatch) {
         const level = headingMatch[1].length;
-        const markerEnd = headingMatch[1].length + 1;
+        const markerEnd = headingMatch[1].length + headingMatch[2].length;
         addInlineDecor(decorations, line.runs, 0, markerEnd, {
-          class: "text-muted-foreground/50 font-mono",
+          class: isActiveLine ? "text-muted-foreground/50 font-mono" : "md-live-syntax-hide",
         });
         const headingClass =
           level === 1
-            ? "text-xl font-bold"
+            ? "text-[1.35em] font-bold"
             : level === 2
-              ? "text-lg font-bold"
-              : "text-base font-bold";
+              ? "text-[1.2em] font-bold"
+              : level === 3
+                ? "text-[1.08em] font-bold"
+                : "font-bold";
         addInlineDecor(decorations, line.runs, markerEnd, lineText.length, {
           class: headingClass,
         });
@@ -241,9 +258,9 @@ const buildMarkdownDecorations = (doc: PmNode): DecorationSet => {
       } else {
         const quoteMatch = lineText.match(MD_QUOTE_RE);
         if (quoteMatch) {
-          const markerEnd = lineText.startsWith("> ") ? 2 : 1;
+          const markerEnd = 1 + quoteMatch[1].length;
           addInlineDecor(decorations, line.runs, 0, markerEnd, {
-            class: "text-brand font-bold font-mono",
+            class: isActiveLine ? "text-brand font-bold font-mono" : "md-live-quote-marker",
           });
           addInlineDecor(decorations, line.runs, markerEnd, lineText.length, {
             class: "italic text-muted-foreground",
@@ -251,14 +268,21 @@ const buildMarkdownDecorations = (doc: PmNode): DecorationSet => {
           contentStartOffset = markerEnd;
         } else {
           const ulMatch = lineText.match(MD_UL_RE);
-          const olMatch = ulMatch ? null : lineText.match(MD_OL_RE);
-          const listMatch = ulMatch || olMatch;
-          if (listMatch) {
-            const markerEnd = listMatch[1].length;
+          if (ulMatch) {
+            const markerEnd = ulMatch[1].length;
             addInlineDecor(decorations, line.runs, 0, markerEnd, {
-              class: "font-mono font-semibold text-brand",
+              class: isActiveLine ? "font-mono font-semibold text-brand" : "md-live-ul-marker",
             });
             contentStartOffset = markerEnd;
+          } else {
+            const olMatch = lineText.match(MD_OL_RE);
+            if (olMatch) {
+              const markerEnd = olMatch[1].length;
+              addInlineDecor(decorations, line.runs, 0, markerEnd, {
+                class: "font-semibold text-brand",
+              });
+              contentStartOffset = markerEnd;
+            }
           }
         }
       }
@@ -271,18 +295,17 @@ const buildMarkdownDecorations = (doc: PmNode): DecorationSet => {
         const absInnerStart = contentStartOffset + span.innerStart;
         const absInnerEnd = contentStartOffset + span.innerEnd;
 
-        // Muted syntax delimiters before and after the content
         addInlineDecor(decorations, line.runs, absStart, absInnerStart, {
-          class: "text-muted-foreground/50",
+          class: syntaxClass,
         });
         addInlineDecor(decorations, line.runs, absInnerEnd, absEnd, {
-          class: "text-muted-foreground/50",
+          class: syntaxClass,
         });
 
         switch (span.kind) {
           case "code":
             addInlineDecor(decorations, line.runs, absInnerStart, absInnerEnd, {
-              class: "font-mono text-[0.92em] bg-muted/70 rounded px-1 py-0.5",
+              class: "font-mono text-[0.92em] bg-muted/75 rounded px-1 py-0.5",
             });
             break;
           case "bold":
@@ -321,28 +344,79 @@ const buildMarkdownDecorations = (doc: PmNode): DecorationSet => {
   return decorations.length > 0 ? DecorationSet.create(doc, decorations) : DecorationSet.empty;
 };
 
+interface MarkdownPluginState {
+  userInteracted: boolean;
+  decorations: DecorationSet;
+}
+
 /**
- * Display-only Markdown styling (ProseMirror Decorations) for NoteEditor & InlineNoteCreator.
- * Never mutates note HTML or marks untouched notes dirty on open.
+ * Display-only Markdown Live Preview (ProseMirror Decorations) for NoteEditor & InlineNoteCreator.
+ * Hides syntax delimiters on non-active lines (like Obsidian Live Preview) without mutating note HTML.
  */
 export const MarkdownDisplayLinks = Extension.create({
   name: "markdownDisplay",
   addProseMirrorPlugins() {
+    const markUserInteracted = (view: EditorView) => {
+      const prev = markdownDisplayPluginKey.getState(view.state);
+      if (!prev?.userInteracted) {
+        queueMicrotask(() => {
+          if (!view.isDestroyed) {
+            view.dispatch(view.state.tr.setMeta(MARKDOWN_DISPLAY_META, "interact"));
+          }
+        });
+      }
+      return false;
+    };
+
     return [
-      new Plugin<DecorationSet>({
+      new Plugin<MarkdownPluginState>({
         key: markdownDisplayPluginKey,
         state: {
-          init: (_config, state) => buildMarkdownDecorations(state.doc),
-          apply: (tr, oldSet, _oldState, newState) => {
-            if (tr.docChanged || tr.getMeta(MARKDOWN_DISPLAY_META) !== undefined) {
-              return buildMarkdownDecorations(newState.doc);
+          init: (_config, state) => ({
+            userInteracted: false,
+            decorations: buildMarkdownDecorations(state.doc, null),
+          }),
+          apply: (tr, oldState, _oldState, newState) => {
+            const meta = tr.getMeta(MARKDOWN_DISPLAY_META);
+            let nextInteracted = oldState.userInteracted;
+            if (meta === "interact") nextInteracted = true;
+            else if (meta === "blur" || meta === "reset") nextInteracted = false;
+
+            const interactedChanged = nextInteracted !== oldState.userInteracted;
+            if (tr.docChanged || meta !== undefined || (nextInteracted && tr.selectionSet) || interactedChanged) {
+              const activePos = nextInteracted ? newState.selection.$from.pos : null;
+              return {
+                userInteracted: nextInteracted,
+                decorations: buildMarkdownDecorations(newState.doc, activePos),
+              };
             }
-            return oldSet;
+            return oldState;
           },
         },
         props: {
           decorations(state) {
-            return markdownDisplayPluginKey.getState(state) ?? DecorationSet.empty;
+            return markdownDisplayPluginKey.getState(state)?.decorations ?? DecorationSet.empty;
+          },
+          handleDOMEvents: {
+            mousedown: (view) => markUserInteracted(view),
+            touchstart: (view) => markUserInteracted(view),
+            keydown: (view, event) => {
+              if (["Escape", "Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key)) {
+                return false;
+              }
+              return markUserInteracted(view);
+            },
+            blur: (view) => {
+              const prev = markdownDisplayPluginKey.getState(view.state);
+              if (prev?.userInteracted) {
+                queueMicrotask(() => {
+                  if (!view.isDestroyed) {
+                    view.dispatch(view.state.tr.setMeta(MARKDOWN_DISPLAY_META, "blur"));
+                  }
+                });
+              }
+              return false;
+            },
           },
         },
       }),

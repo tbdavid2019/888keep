@@ -381,6 +381,57 @@
     display: inline-block;
   }
 
+  /* Obsidian-style non-destructive Live Preview Markdown decorations inside TipTap */
+  .md-live-syntax-hide {
+    font-size: 0 !important;
+    line-height: inherit;
+    color: transparent !important;
+    letter-spacing: 0;
+  }
+
+  .md-live-fence-hide {
+    font-size: 0 !important;
+    line-height: 0.25rem;
+    color: transparent !important;
+  }
+
+  .md-live-hr {
+    display: inline-block;
+    width: calc(100% - 2px);
+    height: 1px;
+    font-size: 0 !important;
+    line-height: 0 !important;
+    color: transparent !important;
+    background-color: hsl(var(--foreground) / 0.18);
+    vertical-align: middle;
+    margin: 0.35rem 0;
+  }
+
+  .md-live-ul-marker {
+    font-size: 0 !important;
+    color: transparent !important;
+  }
+
+  .md-live-ul-marker::before {
+    content: "•";
+    font-size: 1rem;
+    line-height: inherit;
+    font-weight: 700;
+    color: hsl(var(--brand));
+    margin-inline-end: 0.45rem;
+  }
+
+  .md-live-quote-marker {
+    font-size: 0 !important;
+    color: transparent !important;
+    display: inline-block;
+    width: 0;
+    height: 1.1em;
+    vertical-align: middle;
+    border-inline-start: 3px solid hsl(var(--brand) / 0.6);
+    padding-inline-end: 0.55rem;
+  }
+
   /* Accessibility: respect the OS-level reduced motion preference.
      Uses 0.01ms (not 0s) so transitionend/animationend events still fire,
      which prevents dialog and toast unmount logic from breaking. */

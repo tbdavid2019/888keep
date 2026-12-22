@@ -342,6 +342,12 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     }, [editor, detectUrls]);
 
     useEffect(() => {
+        if (editor && !editor.isDestroyed && isOpen) {
+            editor.view.dispatch(editor.state.tr.setMeta(MARKDOWN_DISPLAY_META, "reset"));
+        }
+    }, [editor, isOpen, initialNote?.id]);
+
+    useEffect(() => {
         if (editor && !editor.isDestroyed) {
             editor.view.dispatch(editor.state.tr.setMeta(MARKDOWN_DISPLAY_META, markdownDisplay));
         }
@@ -1151,7 +1157,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                 <DialogContent
                     data-morph={morph ? "true" : undefined}
                     className={cn(
-                        "note-editor-dialog z-[52]",
+                        "note-editor-dialog z-[52] overflow-x-hidden",
                         isNoteTinted(color) && "note-tinted",
                         "fixed inset-0 translate-x-0 translate-y-0 left-0 top-0 w-full h-full max-w-none rounded-none sm:left-[50%] sm:top-[50%] sm:bottom-auto sm:translate-x-[-50%] sm:translate-y-[-50%] sm:w-full sm:max-w-[425px] sm:h-auto sm:max-h-[90vh] md:max-w-[600px] lg:max-w-[800px] sm:rounded-dialog flex flex-col p-0 gap-0 bg-note-editor-background dark:bg-note-editor-background text-foreground pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))] sm:pb-0 outline-none focus:outline-none focus-visible:ring-0 focus-visible:outline-none border-0",
                         // Avoid tailwindcss-animate slide/zoom conflicts when container-transform morph is active.
@@ -1390,7 +1396,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 })()}
                             </ChecklistEditor>
                         ) : (
-                            <div onClick={() => editor?.chain().focus().run()} className="w-full cursor-text">
+                            <div onClick={() => editor?.chain().focus().run()} className="w-full min-w-0 break-words cursor-text">
                                 <EditorContent editor={editor} className="outline-none" />
                                 {/* Tag chips — below text content */}
                                 {(() => {
