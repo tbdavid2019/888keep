@@ -395,3 +395,6 @@ overrides:
   'glob@10': ^14.0.6
   'glob@11': ^14.0.6
   'glob@13': ^14.0.6
+  # Dependabot: plist <5.0.1 (GHSA-rwwr-mcmf-whxp), fixed in 5.0.1.
+  # Build tooling only (@capacitor/cli, native-run, simple-plist).
+  'plist@3': ^5.0.1
