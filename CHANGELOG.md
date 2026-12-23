@@ -5,6 +5,18 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 
 ---
 
+## 2026-12-23
+
+### English
+- **888 Suite Integration (`src/utils/wiki-handoff.ts`, `src/components/NoteEditor.tsx`, `src/components/SuiteSwitcher.tsx`)**:
+  - Added **Promote to 888wiki** in the note editor menu to convert text or checklist notes (with tags) into a `#888handoff=` draft on `888wiki`, with a one-click toast action to archive the source note.
+  - Added a unified **⊞ 888 Suite Switcher** on web for quick navigation across all `david888.com` productivity apps.
+
+### 繁體中文
+- **888 生產力套件跨站聯動（`src/utils/wiki-handoff.ts`、`src/components/NoteEditor.tsx`、`src/components/SuiteSwitcher.tsx`）**：
+  - 於筆記編輯器選單新增「**晉升至 888wiki**」，可將純文字或待辦清單（含標籤）一鍵傳送至 `888wiki` 開啟草稿，並於提示列提供「封存此便條」快捷動作。
+  - 於網頁版新增統一的 **⊞ 888 套件切換器（App Switcher）**。
+
 ## 2026-12-22
 
 ### English

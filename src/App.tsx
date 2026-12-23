@@ -13,6 +13,7 @@ import NotFound from "./pages/NotFound";
 import LockScreen from "./components/LockScreen";
 import InstallAppDialog from "./components/InstallAppDialog";
 import AuthGate from "./components/AuthGate";
+import { SuiteSwitcher } from "./components/SuiteSwitcher";
 import { VaultAuthProvider, useVaultAuth } from "./context/vault-auth-provider";
 import { Button } from "@/components/ui/button";
 import React, { useState, useEffect, useRef, useCallback } from "react";
@@ -407,6 +408,7 @@ const AppContent = () => {
       {/* Vercel analytics is web-only; on native its script 404s on every launch. */}
       {/* openkeep.net page views (Vercel). Not in the apps, nor when self-hosted. */}
       </LanguageBoundary>
+      {!isNative && appState === 'ready' && <SuiteSwitcher />}
       {!isNative && isUsageReportingEnabled && <Analytics beforeSend={stripQueryForAnalytics} />}
     </QueryClientProvider>
   );

@@ -21,7 +21,8 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Bell, Info, Palette, Copy, Share2, Sparkles, Loader2, Brush, Link2, FileCode2, MoreVertical, Check } from "lucide-react";
+import { X, ArrowLeft, Pin, Archive, Type, Tag, Trash2, FileDown, ListChecks, Bold, Italic, Underline, Bell, Info, Palette, Copy, Share2, Sparkles, Loader2, Brush, Link2, FileCode2, MoreVertical, Check, ExternalLink } from "lucide-react";
+import { buildWikiHandoffFromNote } from "@/utils/wiki-handoff";
 import DrawingDialog from "@/components/DrawingDialog";
 import { generateNoteHashtags } from "@/lib/ai-client";
 import { getRuntimeConfig } from "@/lib/runtime-config";
@@ -979,6 +980,21 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
         }
     };
 
+    const handlePromoteToWiki = () => {
+        const current = buildNoteFromState();
+        const wikiBase = (import.meta.env.VITE_WIKI_URL as string | undefined) || "https://wiki.david888.com";
+        const { url } = buildWikiHandoffFromNote(current, wikiBase);
+        window.open(url, "_blank", "noopener,noreferrer");
+        showSuccess(tVault("editor.promotedToWiki"), {
+            action: !isArchived ? {
+                label: tVault("editor.promoteArchiveAction"),
+                onClick: () => {
+                    handleArchiveToggle();
+                },
+            } : undefined,
+        });
+    };
+
     // Phones (and some phone browsers) can hand the text to another app.
     const canShareText = Capacitor.isNativePlatform()
         || (!isDesktopApp() && typeof navigator !== "undefined" && typeof navigator.share === "function");
@@ -1662,6 +1678,10 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                     <DropdownMenuItem disabled={isDeleted} onSelect={() => { void handleExport(); }} className="gap-2">
                                         <FileDown className="h-4 w-4" />
                                         <span>{t("Save to device")}</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem disabled={isDeleted} onSelect={handlePromoteToWiki} className="gap-2">
+                                        <ExternalLink className="h-4 w-4" />
+                                        <span>{tVault("editor.promoteToWiki")}</span>
                                     </DropdownMenuItem>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem onSelect={() => setIsFileInfoOpen(true)} className="gap-2">
