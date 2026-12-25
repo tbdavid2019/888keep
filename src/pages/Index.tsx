@@ -2371,29 +2371,8 @@ const Index = () => {
         )}
 
         {isLoading && (
-          <div
-            aria-hidden="true"
-            className={cn(
-              "pt-4 w-full",
-              viewMode === "grid"
-                ? "columns-2 sm:columns-2 md:columns-3 lg:columns-4 xl:columns-5"
-                : "flex flex-col space-y-4"
-            )}
-            style={viewMode === "grid" ? {
-              columnGap: isMobile ? "0.5rem" : "1rem",
-            } : undefined}
-          >
-            {[0, 1, 2, 3, 4, 5].map((i) => (
-              <div
-                key={i}
-                className="mb-2 sm:mb-4 break-inside-avoid rounded-lg border border-border bg-card p-4"
-              >
-                <Skeleton className="h-4 w-2/3 mb-3" />
-                <Skeleton className="h-3 w-full mb-2" />
-                <Skeleton className={cn("h-3 mb-2", i % 2 === 0 ? "w-5/6" : "w-3/5")} />
-                {i % 3 === 0 && <Skeleton className="h-3 w-4/5" />}
-              </div>
-            ))}
+          <div aria-hidden="true" className="pt-4 w-full">
+            <Skeleton className="h-44 w-full rounded-lg" />
           </div>
         )}
         <DndContext {...reorder.contextProps}>
