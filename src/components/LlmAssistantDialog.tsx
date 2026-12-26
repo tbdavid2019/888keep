@@ -26,6 +26,7 @@ import { loadNotes } from "@/lib/note-storage";
 import { askAiNotesQa } from "@/lib/ai-client";
 import { useVaultAuth } from "@/context/vault-auth-provider";
 import { useVaultLocale } from "@/lib/vault-i18n";
+import { useImeGuard } from "@/lib/ime";
 
 interface ChatMessage {
     role: "user" | "assistant";
@@ -46,6 +47,7 @@ interface AiAssistantDialogProps {
 const AiAssistantDialog: React.FC<AiAssistantDialogProps> = ({ open, onOpenChange }) => {
     const { activeSpace } = useVaultAuth();
     const { locale, tVault } = useVaultLocale();
+    const inputIme = useImeGuard();
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [input, setInput] = useState("");
     const [loading, setLoading] = useState(false);
@@ -266,6 +268,9 @@ const AiAssistantDialog: React.FC<AiAssistantDialogProps> = ({ open, onOpenChang
                     <form
                         onSubmit={(e) => {
                             e.preventDefault();
+                            if (inputIme.isComposing()) {
+                                return;
+                            }
                             void sendQuestion(input);
                         }}
                         className="border-t p-3 flex items-center gap-2 shrink-0 bg-background"
@@ -273,6 +278,12 @@ const AiAssistantDialog: React.FC<AiAssistantDialogProps> = ({ open, onOpenChang
                         <Input
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
+                            {...inputIme.imeProps}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter" && inputIme.isComposing(e)) {
+                                    e.preventDefault();
+                                }
+                            }}
                             placeholder={tVault("ai.askPlaceholder")}
                             disabled={loading}
                             className="flex-1 rounded-xl"
