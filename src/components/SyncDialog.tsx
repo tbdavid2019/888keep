@@ -28,6 +28,7 @@ import { disableEncryption } from "@/lib/encryption-pin";
 import { isEncryptionEnabled, setCloudKeyCache, setCloudKeyPushPending } from "@/lib/pin";
 import { getOwnV2File, setV2Push } from "@/lib/cloud-key-v2";
 import { deleteProviderData, type CloudProviderName } from "@/lib/cloud-reset";
+import { useImeGuard } from "@/lib/ime";
 import { hasRecentOldWriter } from "@/lib/sync-data";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { encryptionOffWording, pinRequiredText } from "@/lib/sync-conflict-wording";
@@ -93,6 +94,7 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
 
   const [conflictData, setConflictData] = useState<{ activeService: SyncService, cloudPayload: string, reason?: SyncConflictReason } | null>(null);
   const [providedPin, setProvidedPin] = useState("");
+  const pinIme = useImeGuard();
   // The field belongs to one kind of conflict: "Enter your PIN to sync" asks for
   // this device's PIN, a key mismatch for the encryption password. Start it empty
   // whenever the kind changes or the panel closes, so one is never offered as the other.
@@ -365,7 +367,11 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
                   pattern="[0-9]*"
                   value={providedPin}
                   onChange={e => setProvidedPin(e.target.value)}
-                  onKeyDown={e => { if (e.key === "Enter" && providedPin) syncWithOwnPin(); }}
+                  {...pinIme.imeProps}
+                  onKeyDown={e => {
+                    if (pinIme.isComposing(e)) return;
+                    if (e.key === "Enter" && providedPin) syncWithOwnPin();
+                  }}
                   placeholder={t("PIN")}
                   className="border rounded px-2 py-1 bg-background text-body-lg"
                   autoFocus

@@ -8,6 +8,7 @@ import { Tag, Trash2, Pencil, Check, Plus, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEffect } from "react";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useImeGuard } from "@/lib/ime";
 
 interface EditLabelsProps {
     isOpen: boolean;
@@ -29,6 +30,8 @@ const EditLabels: React.FC<EditLabelsProps> = ({
     const [newLabel, setNewLabel] = useState("");
     const [editingTag, setEditingTag] = useState<string | null>(null);
     const [editValue, setEditValue] = useState("");
+    const createIme = useImeGuard();
+    const editIme = useImeGuard();
 
     useBackToClose("edit-labels", isOpen, onClose);
 
@@ -80,7 +83,9 @@ const EditLabels: React.FC<EditLabelsProps> = ({
                             placeholder={t("Create new label")}
                             dir="auto"
                             className="own-words border-none shadow-none focus-visible:ring-0 px-0 placeholder:text-foreground"
+                            {...createIme.imeProps}
                             onKeyDown={(e) => {
+                                if (createIme.isComposing(e)) return;
                                 if (e.key === 'Enter') handleCreate();
                             }}
                         />
@@ -128,8 +133,14 @@ const EditLabels: React.FC<EditLabelsProps> = ({
                                             dir="auto"
                                             className="own-words h-8 py-1 px-2"
                                             autoFocus
-                                            onBlur={submitEdit}
+                                            onCompositionStart={editIme.imeProps.onCompositionStart}
+                                            onCompositionEnd={editIme.imeProps.onCompositionEnd}
+                                            onBlur={() => {
+                                                editIme.imeProps.onBlur();
+                                                submitEdit();
+                                            }}
                                             onKeyDown={(e) => {
+                                                if (editIme.isComposing(e)) return;
                                                 if (e.key === 'Enter') submitEdit();
                                             }}
                                         />

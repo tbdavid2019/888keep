@@ -25,6 +25,7 @@ import { getRuntimeConfig } from "@/lib/runtime-config";
 import AccountDialog from "@/components/AccountDialog";
 import LlmAssistantDialog from "@/components/LlmAssistantDialog";
 import ShortcutsDialog from "@/components/ShortcutsDialog";
+import { useImeGuard } from "@/lib/ime";
 
 import type { SortMode } from "@/lib/note-order";
 
@@ -73,6 +74,7 @@ const TopBar: React.FC<TopBarProps> = ({
     const [aiDialogOpen, setAiDialogOpen] = React.useState(false);
     const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
     const searchInputRef = React.useRef<HTMLInputElement>(null);
+    const searchIme = useImeGuard();
 
     React.useEffect(() => {
         const onOpenAi = () => {
@@ -180,7 +182,9 @@ const TopBar: React.FC<TopBarProps> = ({
                     )}
                     value={searchTerm}
                     onChange={(e) => onSearchChange(e.target.value)}
+                    {...searchIme.imeProps}
                     onKeyDown={(e) => {
+                        if (searchIme.isComposing(e)) return;
                         if (e.key === "Escape" && searchTerm.length > 0) {
                             e.preventDefault();
                             onSearchChange("");

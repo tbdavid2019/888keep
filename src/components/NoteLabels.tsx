@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Check, Plus, Tag, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useImeGuard } from "@/lib/ime";
 
 interface NoteLabelsProps {
     isOpen: boolean;
@@ -24,6 +25,7 @@ const NoteLabels: React.FC<NoteLabelsProps> = ({
     onCreateTag, // Optional, might be handled by onTagToggle if we treat toggling a non-existent tag as creation
 }) => {
     const [searchQuery, setSearchQuery] = useState("");
+    const searchIme = useImeGuard();
 
     useEffect(() => {
         if (isOpen) {
@@ -76,7 +78,9 @@ const NoteLabels: React.FC<NoteLabelsProps> = ({
                         placeholder={t("Enter label name")}
                         dir="auto"
                         className="own-words border-none shadow-none focus-visible:ring-0 px-1 h-9 text-base bg-transparent text-text-primary dark:text-text-primary placeholder:text-muted-foreground"
+                        {...searchIme.imeProps}
                         onKeyDown={(e) => {
+                            if (searchIme.isComposing(e)) return;
                             if (e.key === 'Enter') {
                                 e.preventDefault();
                                 if (showCreateOption) handleCreate();

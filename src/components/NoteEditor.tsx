@@ -27,6 +27,7 @@ import DrawingDialog from "@/components/DrawingDialog";
 import { generateNoteHashtags } from "@/lib/ai-client";
 import { getRuntimeConfig } from "@/lib/runtime-config";
 import { useVaultLocale } from "@/lib/vault-i18n";
+import { useImeGuard } from "@/lib/ime";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -167,6 +168,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     const [imageSrcs, setImageSrcs] = useState<Record<string, string | null>>({});
     const [fullscreenImageSrc, setFullscreenImageSrc] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const titleIme = useImeGuard();
 
     // Checklist Mode State
     const [isChecklistMode, setIsChecklistMode] = useState(false);
@@ -1323,7 +1325,9 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                     setTitle(e.target.value);
                                     adjustTitleHeight();
                                 }}
+                                {...titleIme.imeProps}
                                 onKeyDown={(e) => {
+                                    if (titleIme.isComposing(e)) return;
                                     if (e.key === "Enter") {
                                         e.preventDefault();
                                         if (isChecklistMode) {

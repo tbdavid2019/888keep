@@ -39,6 +39,7 @@ import {
 import { useFlipNextChange } from "@/hooks/use-flip-layout";
 import { LIST_ITEM_MAX, LIST_ITEMS_MAX } from "@/lib/note-limits";
 import { getTextDirection } from "@/utils/text-direction";
+import { useImeGuard } from "@/lib/ime";
 
 /*
  * The checklist part of a note: item rows with drag handles, Tab / Shift+Tab
@@ -222,6 +223,7 @@ const SortableListItem = React.memo<SortableListItemProps>(({
     } = useSortable({ id: item.id });
 
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const itemIme = useImeGuard();
     const { handlePaste, handleChangeValue } = useItemLineBreaks(textareaRef, item.id, onEnter, onMultilineText);
     const isIndented = displayIndented ?? item.indentation !== "";
     // A right-to-left item is mirrored: checkbox on the right, indented from
@@ -331,7 +333,9 @@ const SortableListItem = React.memo<SortableListItemProps>(({
                         onUpdateItem(item.id, e.target.value);
                     }}
                     onPaste={handlePaste}
+                    {...itemIme.imeProps}
                     onKeyDown={(e) => {
+                        if (itemIme.isComposing(e)) return;
                         // readOnly stops typing but not these handlers, which insert,
                         // merge and indent items. Arrow-key navigation stays (C2-25).
                         if (disabled && (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete" || e.key === "Tab")) return;
@@ -416,6 +420,7 @@ const CheckedListItem = React.memo<SortableListItemProps>(({
     disabled
 }) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const itemIme = useImeGuard();
     const { handlePaste, handleChangeValue } = useItemLineBreaks(textareaRef, item.id, onEnter, onMultilineText);
     const isIndented = displayIndented ?? item.indentation !== "";
     // A right-to-left item is mirrored: checkbox on the right, indented from
@@ -499,7 +504,9 @@ const CheckedListItem = React.memo<SortableListItemProps>(({
                         onUpdateItem(item.id, e.target.value);
                     }}
                     onPaste={handlePaste}
+                    {...itemIme.imeProps}
                     onKeyDown={(e) => {
+                        if (itemIme.isComposing(e)) return;
                         // readOnly stops typing but not these handlers, which insert,
                         // merge and indent items. Arrow-key navigation stays (C2-25).
                         if (disabled && (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete" || e.key === "Tab")) return;
@@ -630,6 +637,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
     // slides it back up), instead of it vanishing and reappearing.
     const checklistRef = useRef<HTMLDivElement>(null);
     const captureChecklistLayout = useFlipNextChange(checklistRef);
+    const newItemIme = useImeGuard();
 
     // The browser's own undo only knows one textarea, and fights with rows that
     // were split, merged or moved since. This takes over both ways of asking
@@ -1190,7 +1198,9 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
                         handleNewItemBoxChange(e.target.value);
                         e.target.style.height = 'auto';
                     }}
+                    {...newItemIme.imeProps}
                     onKeyDown={(e) => {
+                        if (newItemIme.isComposing(e)) return;
                         if (e.key === "Enter") {
                             e.preventDefault();
                             handleAddItem();

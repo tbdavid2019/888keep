@@ -43,6 +43,7 @@ import {
 import type { Note } from "@/types/note";
 import { htmlToPlainText } from "@/utils/note-markdown-format";
 import { generateBatchNoteHashtags, generateTagTaxonomy } from "@/lib/ai-client";
+import { useImeGuard } from "@/lib/ime";
 import { suggestLocalTags } from "@/lib/local-auto-tag";
 import { useVaultLocale } from "@/lib/vault-i18n";
 import { cn } from "@/lib/utils";
@@ -133,6 +134,8 @@ const BatchAiTagSession: React.FC<{
   onComplete,
 }) => {
   const { locale, tVault } = useVaultLocale();
+  const renameIme = useImeGuard();
+  const addCatIme = useImeGuard();
 
   const selectedTargets = useMemo(() => selectedNotes.filter(isNonEmptyNote), [selectedNotes]);
   const allTargets = useMemo(() => viewNotes.filter(isNonEmptyNote), [viewNotes]);
@@ -704,8 +707,14 @@ const BatchAiTagSession: React.FC<{
                         maxLength={24}
                         aria-label={tVault("batchTag.renameCatAria", { tag })}
                         onChange={(e) => setEditingValue(e.target.value)}
-                        onBlur={() => commitRenameCategory(tag, editingValue)}
+                        onCompositionStart={renameIme.imeProps.onCompositionStart}
+                        onCompositionEnd={renameIme.imeProps.onCompositionEnd}
+                        onBlur={() => {
+                          renameIme.imeProps.onBlur();
+                          commitRenameCategory(tag, editingValue);
+                        }}
                         onKeyDown={(e) => {
+                          if (renameIme.isComposing(e)) return;
                           if (e.key === "Enter") {
                             e.preventDefault();
                             commitRenameCategory(tag, editingValue);
@@ -759,7 +768,9 @@ const BatchAiTagSession: React.FC<{
                 disabled={busy}
                 maxLength={24}
                 onChange={(e) => setCustomCategoryInput(e.target.value)}
+                {...addCatIme.imeProps}
                 onKeyDown={(e) => {
+                  if (addCatIme.isComposing(e)) return;
                   if (e.key === "Enter") {
                     e.preventDefault();
                     addTaxonomyCategory(customCategoryInput);
