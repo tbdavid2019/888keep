@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Info, Loader2 } from "lucide-react";
 import { readWebDavFormDefaults } from "@/lib/webdav";
 import type { WebDavConnectInput } from "@/hooks/use-webdav";
+import { guardFormKeyDown, useImeGuard } from "@/lib/ime";
 
 interface WebDavConnectFormProps {
   onConnect: (input: WebDavConnectInput) => Promise<void>;
@@ -33,6 +34,7 @@ const WebDavConnectForm: React.FC<WebDavConnectFormProps> = ({ onConnect, onCanc
   const [username, setUsername] = useState(defaults.username);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const formIme = useImeGuard();
   // Start in the first field that still needs filling in.
   const firstEmpty = !defaults.serverUrl ? "url" : !defaults.username ? "username" : "password";
 
@@ -52,7 +54,13 @@ const WebDavConnectForm: React.FC<WebDavConnectFormProps> = ({ onConnect, onCanc
   const showBrowserNote = !Capacitor.isNativePlatform() && !isDesktopApp() && !isSameOrigin(serverUrl);
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3 border rounded-md p-4 bg-muted/50">
+    <form
+      onSubmit={handleSubmit}
+      onCompositionStart={formIme.onCompositionStart}
+      onCompositionEnd={formIme.onCompositionEnd}
+      onKeyDown={(e) => guardFormKeyDown(e, formIme)}
+      className="flex flex-col gap-3 border rounded-md p-4 bg-muted/50"
+    >
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="webdav-url">{t("WebDAV address")}</Label>
         <Input

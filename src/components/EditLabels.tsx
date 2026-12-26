@@ -31,7 +31,7 @@ const EditLabels: React.FC<EditLabelsProps> = ({
     const [editingTag, setEditingTag] = useState<string | null>(null);
     const [editValue, setEditValue] = useState("");
     const createIme = useImeGuard();
-    const editIme = useImeGuard();
+    const renameIme = useImeGuard();
 
     useBackToClose("edit-labels", isOpen, onClose);
 
@@ -80,13 +80,17 @@ const EditLabels: React.FC<EditLabelsProps> = ({
                         <Input
                             value={newLabel}
                             onChange={(e) => setNewLabel(e.target.value)}
+                            onCompositionStart={createIme.onCompositionStart}
+                            onCompositionEnd={createIme.onCompositionEnd}
                             placeholder={t("Create new label")}
                             dir="auto"
                             className="own-words border-none shadow-none focus-visible:ring-0 px-0 placeholder:text-foreground"
-                            {...createIme.imeProps}
                             onKeyDown={(e) => {
-                                if (createIme.isComposing(e)) return;
-                                if (e.key === 'Enter') handleCreate();
+                                if (createIme.shouldIgnoreKeyEvent(e)) return;
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleCreate();
+                                }
                             }}
                         />
                         <Button
@@ -130,18 +134,21 @@ const EditLabels: React.FC<EditLabelsProps> = ({
                                         <Input
                                             value={editValue}
                                             onChange={(e) => setEditValue(e.target.value)}
+                                            onCompositionStart={renameIme.onCompositionStart}
+                                            onCompositionEnd={renameIme.onCompositionEnd}
                                             dir="auto"
                                             className="own-words h-8 py-1 px-2"
                                             autoFocus
-                                            onCompositionStart={editIme.imeProps.onCompositionStart}
-                                            onCompositionEnd={editIme.imeProps.onCompositionEnd}
                                             onBlur={() => {
-                                                editIme.imeProps.onBlur();
+                                                renameIme.isComposingRef.current = false;
                                                 submitEdit();
                                             }}
                                             onKeyDown={(e) => {
-                                                if (editIme.isComposing(e)) return;
-                                                if (e.key === 'Enter') submitEdit();
+                                                if (renameIme.shouldIgnoreKeyEvent(e)) return;
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    submitEdit();
+                                                }
                                             }}
                                         />
                                     ) : (

@@ -18,6 +18,7 @@ import { getSessionPin, isPinKeyEnabled, setSessionPin } from "@/lib/pin";
 import { validateNewPassword } from "@/lib/cloud-key-v2";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { hasNativeStorage } from "@/lib/platform";
+import { useImeGuard } from "@/lib/ime";
 
 // On web, notes in this browser's storage are not encrypted at rest (C1-21):
 // encryption covers cloud copies and images only. Android, iOS and desktop store notes in SQLCipher.
@@ -36,6 +37,7 @@ const EnableEncryptionDialog: React.FC<EnableEncryptionDialogProps> = ({ isOpen,
     const [confirmPassword, setConfirmPassword] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [isSuccessView, setIsSuccessView] = useState(false);
+    const passwordIme = useImeGuard();
 
     useEffect(() => {
         if (isOpen) {
@@ -170,7 +172,10 @@ const EnableEncryptionDialog: React.FC<EnableEncryptionDialogProps> = ({ isOpen,
                                     autoComplete="new-password"
                                     value={confirmPassword}
                                     onChange={(e) => setConfirmPassword(e.target.value)}
+                                    onCompositionStart={passwordIme.onCompositionStart}
+                                    onCompositionEnd={passwordIme.onCompositionEnd}
                                     onKeyDown={(e) => {
+                                        if (passwordIme.shouldIgnoreKeyEvent(e)) return;
                                         if (e.key === "Enter" && !isLoading && (pin || !needsPin) && password && confirmPassword) {
                                             handleEnable();
                                         }

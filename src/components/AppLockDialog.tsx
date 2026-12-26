@@ -33,6 +33,7 @@ import {
     validateNewPin,
     verifyAppLockPin,
 } from "@/lib/pin";
+import { useImeGuard } from "@/lib/ime";
 
 interface AppLockDialogProps {
     isOpen: boolean;
@@ -52,6 +53,7 @@ const AppLockDialog: React.FC<AppLockDialogProps> = ({ isOpen, onClose }) => {
     const [currentPin, setCurrentPin] = useState("");
     // Asking for the PIN this device's key is locked with, before biometric unlock goes on or App Lock goes off.
     const [confirmFor, setConfirmFor] = useState<"biometrics" | "turn-off" | null>(null);
+    const pinIme = useImeGuard();
 
     useEffect(() => {
         if (isOpen) {
@@ -309,7 +311,10 @@ const AppLockDialog: React.FC<AppLockDialogProps> = ({ isOpen, onClose }) => {
                                 pattern="[0-9]*"
                                 value={confirmPin}
                                 onChange={(e) => setConfirmPin(e.target.value)}
+                                onCompositionStart={pinIme.onCompositionStart}
+                                onCompositionEnd={pinIme.onCompositionEnd}
                                 onKeyDown={(e) => {
+                                    if (pinIme.shouldIgnoreKeyEvent(e)) return;
                                     if (e.key === "Enter" && newPin && confirmPin) {
                                         handleSetPin();
                                     }
@@ -353,7 +358,10 @@ const AppLockDialog: React.FC<AppLockDialogProps> = ({ isOpen, onClose }) => {
                                 pattern="[0-9]*"
                                 value={currentPin}
                                 onChange={(e) => setCurrentPin(e.target.value)}
+                                onCompositionStart={pinIme.onCompositionStart}
+                                onCompositionEnd={pinIme.onCompositionEnd}
                                 onKeyDown={(e) => {
+                                    if (pinIme.shouldIgnoreKeyEvent(e)) return;
                                     if (e.key === "Enter" && currentPin) {
                                         handleConfirmPin();
                                     }
@@ -422,7 +430,10 @@ const AppLockDialog: React.FC<AppLockDialogProps> = ({ isOpen, onClose }) => {
                                 pattern="[0-9]*"
                                 value={confirmPin}
                                 onChange={(e) => setConfirmPin(e.target.value)}
+                                onCompositionStart={pinIme.onCompositionStart}
+                                onCompositionEnd={pinIme.onCompositionEnd}
                                 onKeyDown={(e) => {
+                                    if (pinIme.shouldIgnoreKeyEvent(e)) return;
                                     if (e.key === "Enter" && currentPin && newPin && confirmPin) {
                                         handleChangePin();
                                     }

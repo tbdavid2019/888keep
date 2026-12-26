@@ -64,6 +64,7 @@ import {
 } from "@/lib/cloud-sync-state";
 import { awaitActiveCloudSyncs } from "@/lib/cloud-sync-runner";
 import LaunchCard from "@/components/LaunchCard";
+import { isImeComposingEvent } from "@/lib/ime";
 
 // How long a note sits in the Bin (isDeleted) before it's hard-removed, either
 // by the auto-cleanup sweep below or by a manual "Delete Forever". Manual
@@ -2029,7 +2030,7 @@ const Index = () => {
       Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]'));
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
+      if (isImeComposingEvent(e)) return;
       if (e.key === "Escape" && isSelectionMode && !hasOpenDialog()) {
         handleClearSelection();
         return;

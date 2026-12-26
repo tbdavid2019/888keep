@@ -39,7 +39,7 @@ import {
 import { useFlipNextChange } from "@/hooks/use-flip-layout";
 import { LIST_ITEM_MAX, LIST_ITEMS_MAX } from "@/lib/note-limits";
 import { getTextDirection } from "@/utils/text-direction";
-import { useImeGuard } from "@/lib/ime";
+import { isImeComposingEvent, useImeGuard } from "@/lib/ime";
 
 /*
  * The checklist part of a note: item rows with drag handles, Tab / Shift+Tab
@@ -91,7 +91,7 @@ const useItemLineBreaks = (
         if (!el) return;
         const handleBeforeInput = (e: InputEvent) => {
             const { itemId: id, onEnter: enter, onMultilineText: multiline } = handlersRef.current;
-            if (el.readOnly) return;
+            if (el.readOnly || e.isComposing) return;
             if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") {
                 e.preventDefault();
                 enter(id, el.selectionStart ?? undefined);
@@ -223,7 +223,7 @@ const SortableListItem = React.memo<SortableListItemProps>(({
     } = useSortable({ id: item.id });
 
     const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const itemIme = useImeGuard();
+    const ime = useImeGuard();
     const { handlePaste, handleChangeValue } = useItemLineBreaks(textareaRef, item.id, onEnter, onMultilineText);
     const isIndented = displayIndented ?? item.indentation !== "";
     // A right-to-left item is mirrored: checkbox on the right, indented from
@@ -328,14 +328,20 @@ const SortableListItem = React.memo<SortableListItemProps>(({
                     value={item.content}
                     readOnly={disabled}
                     maxLength={LIST_ITEM_MAX}
+                    onCompositionStart={ime.onCompositionStart}
+                    onCompositionEnd={ime.onCompositionEnd}
                     onChange={(e) => {
                         if (handleChangeValue(e.target.value, e.target.selectionStart ?? e.target.value.length)) return;
                         onUpdateItem(item.id, e.target.value);
                     }}
                     onPaste={handlePaste}
-                    {...itemIme.imeProps}
                     onKeyDown={(e) => {
-                        if (itemIme.isComposing(e)) return;
+                        if (ime.shouldIgnoreKeyEvent(e)) {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                                e.preventDefault();
+                            }
+                            return;
+                        }
                         // readOnly stops typing but not these handlers, which insert,
                         // merge and indent items. Arrow-key navigation stays (C2-25).
                         if (disabled && (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete" || e.key === "Tab")) return;
@@ -420,7 +426,7 @@ const CheckedListItem = React.memo<SortableListItemProps>(({
     disabled
 }) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const itemIme = useImeGuard();
+    const ime = useImeGuard();
     const { handlePaste, handleChangeValue } = useItemLineBreaks(textareaRef, item.id, onEnter, onMultilineText);
     const isIndented = displayIndented ?? item.indentation !== "";
     // A right-to-left item is mirrored: checkbox on the right, indented from
@@ -499,14 +505,20 @@ const CheckedListItem = React.memo<SortableListItemProps>(({
                     value={item.content}
                     readOnly={disabled}
                     maxLength={LIST_ITEM_MAX}
+                    onCompositionStart={ime.onCompositionStart}
+                    onCompositionEnd={ime.onCompositionEnd}
                     onChange={(e) => {
                         if (handleChangeValue(e.target.value, e.target.selectionStart ?? e.target.value.length)) return;
                         onUpdateItem(item.id, e.target.value);
                     }}
                     onPaste={handlePaste}
-                    {...itemIme.imeProps}
                     onKeyDown={(e) => {
-                        if (itemIme.isComposing(e)) return;
+                        if (ime.shouldIgnoreKeyEvent(e)) {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                                e.preventDefault();
+                            }
+                            return;
+                        }
                         // readOnly stops typing but not these handlers, which insert,
                         // merge and indent items. Arrow-key navigation stays (C2-25).
                         if (disabled && (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete" || e.key === "Tab")) return;
@@ -632,12 +644,12 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
     children,
 }) => {
     const [newItemContent, setNewItemContent] = useState("");
+    const newItemIme = useImeGuard();
     const [focusItemId, setFocusItemId] = useState<string | null>(initialFocusItemId ?? null);
     // Ticking an item slides it down to the ticked section (and unticking
     // slides it back up), instead of it vanishing and reappearing.
     const checklistRef = useRef<HTMLDivElement>(null);
     const captureChecklistLayout = useFlipNextChange(checklistRef);
-    const newItemIme = useImeGuard();
 
     // The browser's own undo only knows one textarea, and fights with rows that
     // were split, merged or moved since. This takes over both ways of asking
@@ -655,6 +667,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
             else undoRedoRef.current.onUndo();
         };
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (isImeComposingEvent(event)) return;
             if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
             const key = event.key.toLowerCase();
             if (key === "z") run(event, event.shiftKey);
@@ -1194,13 +1207,32 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
                 <LinkHighlightedTextarea
                     value={newItemContent}
                     maxLength={LIST_ITEM_MAX}
+                    onCompositionStart={newItemIme.onCompositionStart}
+                    onCompositionEnd={(e) => {
+                        newItemIme.onCompositionEnd();
+                        const finalValue = e.currentTarget.value;
+                        if (finalValue) {
+                            handleNewItemBoxChange(finalValue);
+                            e.currentTarget.style.height = 'auto';
+                        }
+                    }}
                     onChange={(e) => {
-                        handleNewItemBoxChange(e.target.value);
+                        const next = e.target.value;
+                        const nativeComposing = (e.nativeEvent as { isComposing?: boolean } | undefined)?.isComposing === true;
+                        if (newItemIme.isComposingRef.current || nativeComposing) {
+                            setNewItemContent(next);
+                        } else {
+                            handleNewItemBoxChange(next);
+                        }
                         e.target.style.height = 'auto';
                     }}
-                    {...newItemIme.imeProps}
                     onKeyDown={(e) => {
-                        if (newItemIme.isComposing(e)) return;
+                        if (newItemIme.shouldIgnoreKeyEvent(e)) {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                                e.preventDefault();
+                            }
+                            return;
+                        }
                         if (e.key === "Enter") {
                             e.preventDefault();
                             handleAddItem();

@@ -1,5 +1,6 @@
 // Copyright (c) 2026. Licensed under AGPLv3.
 import React, { useEffect, useRef, useState } from "react";
+import { isImeComposingEvent } from "@/lib/ime";
 
 const SUITE_APPS = [
     { id: "wiki", name: "888wiki", url: "https://wiki.david888.com", badge: "W" },
@@ -37,6 +38,7 @@ export const SuiteSwitcher: React.FC = () => {
             }
         };
         const onKeyDown = (event: KeyboardEvent) => {
+            if (isImeComposingEvent(event)) return;
             if (event.key === "Escape") {
                 setOpen(false);
             }

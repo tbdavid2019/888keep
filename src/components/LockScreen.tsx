@@ -18,6 +18,7 @@ import {
 import { verifyAppLockPin, BIOMETRICS_ENABLED_KEY } from "@/lib/pin";
 import { resetAppState } from "@/lib/reset-app-state";
 import ResetDialog from "./ResetDialog";
+import { guardFormKeyDown, useImeGuard } from "@/lib/ime";
 
 interface LockScreenProps {
     onUnlock: (pin?: string) => void | Promise<boolean>;
@@ -36,6 +37,7 @@ const LockScreen: React.FC<LockScreenProps> = ({ onUnlock, isEncryptionEnabled, 
     const [isResetting, setIsResetting] = useState(false);
     const [lockRemainingMs, setLockRemainingMs] = useState(() => getLockRemainingMs());
     const inputRef = useRef<HTMLInputElement>(null);
+    const formIme = useImeGuard();
 
     useEffect(() => {
         // Check biometrics
@@ -230,7 +232,13 @@ const LockScreen: React.FC<LockScreenProps> = ({ onUnlock, isEncryptionEnabled, 
                     </p>
                 </div>
 
-                <form onSubmit={handleSubmit} className={`w-full max-w-[240px] space-y-4 ${errorPing ? "animate-shake" : ""}`}>
+                <form
+                    onSubmit={handleSubmit}
+                    onCompositionStart={formIme.onCompositionStart}
+                    onCompositionEnd={formIme.onCompositionEnd}
+                    onKeyDown={(e) => guardFormKeyDown(e, formIme)}
+                    className={`w-full max-w-[240px] space-y-4 ${errorPing ? "animate-shake" : ""}`}
+                >
                     <div className="flex gap-2 justify-center text-foreground">
                         <Input
                             ref={inputRef}

@@ -21,6 +21,7 @@ import { getLockRemainingMs, recordFailedAttempt, clearFailedAttempts, lockoutMe
 import { BIOMETRICS_ENABLED_KEY, isAppLockEnabled } from "@/lib/pin";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { hasNativeStorage } from "@/lib/platform";
+import { useImeGuard } from "@/lib/ime";
 
 // On web, notes in this browser's storage were never encrypted (C1-21), so only
 // images and the cloud copy change. Android, iOS and desktop keep notes in SQLCipher either way.
@@ -35,6 +36,7 @@ interface DisableEncryptionDialogProps {
 const DisableEncryptionDialog: React.FC<DisableEncryptionDialogProps> = ({ isOpen, onClose, onSuccess }) => {
     const [currentPin, setCurrentPin] = useState("");
     const [isLoading, setIsLoading] = useState(false);
+    const passwordIme = useImeGuard();
 
     useEffect(() => {
         if (isOpen) {
@@ -132,7 +134,10 @@ const DisableEncryptionDialog: React.FC<DisableEncryptionDialogProps> = ({ isOpe
                             autoComplete="current-password"
                             value={currentPin}
                             onChange={(e) => setCurrentPin(e.target.value)}
+                            onCompositionStart={passwordIme.onCompositionStart}
+                            onCompositionEnd={passwordIme.onCompositionEnd}
                             onKeyDown={(e) => {
+                                if (passwordIme.shouldIgnoreKeyEvent(e)) return;
                                 if (e.key === "Enter" && !isLoading && currentPin) {
                                     handleDisable();
                                 }

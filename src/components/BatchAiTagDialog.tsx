@@ -43,11 +43,11 @@ import {
 import type { Note } from "@/types/note";
 import { htmlToPlainText } from "@/utils/note-markdown-format";
 import { generateBatchNoteHashtags, generateTagTaxonomy } from "@/lib/ai-client";
-import { useImeGuard } from "@/lib/ime";
 import { suggestLocalTags } from "@/lib/local-auto-tag";
 import { useVaultLocale } from "@/lib/vault-i18n";
 import { cn } from "@/lib/utils";
 import { showError, showSuccess } from "@/utils/toast";
+import { useImeGuard } from "@/lib/ime";
 
 type BatchScope = "selected" | "untagged" | "all";
 
@@ -134,8 +134,6 @@ const BatchAiTagSession: React.FC<{
   onComplete,
 }) => {
   const { locale, tVault } = useVaultLocale();
-  const renameIme = useImeGuard();
-  const addCatIme = useImeGuard();
 
   const selectedTargets = useMemo(() => selectedNotes.filter(isNonEmptyNote), [selectedNotes]);
   const allTargets = useMemo(() => viewNotes.filter(isNonEmptyNote), [viewNotes]);
@@ -187,6 +185,8 @@ const BatchAiTagSession: React.FC<{
   const cancelRef = useRef(false);
   const step1SectionRef = useRef<HTMLDivElement | null>(null);
   const [pendingAutoConfirm, setPendingAutoConfirm] = useState(false);
+  const renameIme = useImeGuard();
+  const addCategoryIme = useImeGuard();
   const busy = isRunning || isLocalRunning || isSuggesting || isClearing || isSyncingCloud;
 
   const syncCloudAfterBatch = async (): Promise<boolean> => {
@@ -707,19 +707,20 @@ const BatchAiTagSession: React.FC<{
                         maxLength={24}
                         aria-label={tVault("batchTag.renameCatAria", { tag })}
                         onChange={(e) => setEditingValue(e.target.value)}
-                        onCompositionStart={renameIme.imeProps.onCompositionStart}
-                        onCompositionEnd={renameIme.imeProps.onCompositionEnd}
+                        onCompositionStart={renameIme.onCompositionStart}
+                        onCompositionEnd={renameIme.onCompositionEnd}
                         onBlur={() => {
-                          renameIme.imeProps.onBlur();
+                          renameIme.isComposingRef.current = false;
                           commitRenameCategory(tag, editingValue);
                         }}
                         onKeyDown={(e) => {
-                          if (renameIme.isComposing(e)) return;
+                          if (renameIme.shouldIgnoreKeyEvent(e)) return;
                           if (e.key === "Enter") {
                             e.preventDefault();
                             commitRenameCategory(tag, editingValue);
                           } else if (e.key === "Escape") {
                             e.preventDefault();
+                            e.stopPropagation();
                             setEditingTag(null);
                             setEditingValue("");
                           }
@@ -768,9 +769,10 @@ const BatchAiTagSession: React.FC<{
                 disabled={busy}
                 maxLength={24}
                 onChange={(e) => setCustomCategoryInput(e.target.value)}
-                {...addCatIme.imeProps}
+                onCompositionStart={addCategoryIme.onCompositionStart}
+                onCompositionEnd={addCategoryIme.onCompositionEnd}
                 onKeyDown={(e) => {
-                  if (addCatIme.isComposing(e)) return;
+                  if (addCategoryIme.shouldIgnoreKeyEvent(e)) return;
                   if (e.key === "Enter") {
                     e.preventDefault();
                     addTaxonomyCategory(customCategoryInput);

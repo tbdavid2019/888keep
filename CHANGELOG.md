@@ -5,6 +5,18 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 
 ---
 
+## 2026-12-26
+
+### English
+- **Comprehensive IME Composition Guard (`src/lib/ime.ts`, `src/lib/ime.test.ts`, UI & Form Components)**:
+  - Added shared IME guard utilities (`useImeGuard`, `isImeComposingEvent`, `guardFormKeyDown`) covering `event.isComposing`, legacy `keyCode === 229`, `compositionstart`/`compositionend` tracking, and Safari's post-`compositionend` `keydown (Enter/Escape)` 100ms consumption window.
+  - Protected global shortcuts (`Index.tsx`, `SuiteSwitcher.tsx`, `DrawingDialog.tsx`, `main.tsx`), ProseMirror Live Preview (`editor-extensions.ts`), controlled search input with draft state (`TopBar.tsx`), note titles (`NoteEditor.tsx`), checklists and undo/redo (`ChecklistEditor.tsx`), inline note creator (`InlineNoteCreator.tsx`), label/category editors (`NoteLabels.tsx`, `EditLabels.tsx`, `BatchAiTagDialog.tsx`), dialogs (`ui/dialog.tsx`), note cards (`NoteCard.tsx`), PIN/password dialogs (`SyncDialog.tsx`, `ChangePinDialog.tsx`, `AppLockDialog.tsx`, `ChangeEncryptionPasswordDialog.tsx`, `DisableEncryptionDialog.tsx`, `EnableEncryptionDialog.tsx`), and all `<form onSubmit>` flows (`LlmAssistantDialog.tsx`, `AccountDialog.tsx`, `ApiTokensPanel.tsx`, `WebDavConnectForm.tsx`, `LockScreen.tsx`, `AuthGate.tsx`).
+
+### 繁體中文
+- **全面修復輸入法（IME）組字按鍵防護（`src/lib/ime.ts`、`src/lib/ime.test.ts` 與各搜尋／編輯／表單元件）**：
+  - 建立共用 IME 防護模組（`useImeGuard`、`isImeComposingEvent`、`guardFormKeyDown`），同時涵蓋 `event.isComposing`、`keyCode === 229`、`compositionstart`/`compositionend` 狀態追蹤，以及 Safari 於 `compositionend` 後緊接派發 `keydown (Enter/Escape)` 的 100ms 消費型防誤觸視窗。
+  - 全面修補全域快捷鍵（`Index.tsx`、`SuiteSwitcher.tsx`、`DrawingDialog.tsx`、`main.tsx`）、Live Preview 游標外掛（`editor-extensions.ts`）、主搜尋框草稿同步與 `Escape` 防護（`TopBar.tsx`）、筆記標題欄（`NoteEditor.tsx`）、待辦清單與復原／重做（`ChecklistEditor.tsx`）、快速筆記建立列（`InlineNoteCreator.tsx`）、標籤與 AI 分類輸入（`NoteLabels.tsx`、`EditLabels.tsx`、`BatchAiTagDialog.tsx`）、對話框 `Escape` 防護（`ui/dialog.tsx`）、筆記卡片（`NoteCard.tsx`）、密碼／PIN 對話框（`SyncDialog.tsx`、`ChangePinDialog.tsx`、`AppLockDialog.tsx`、`ChangeEncryptionPasswordDialog.tsx`、`DisableEncryptionDialog.tsx`、`EnableEncryptionDialog.tsx`）以及所有 `<form onSubmit>` 表單（`LlmAssistantDialog.tsx`、`AccountDialog.tsx`、`ApiTokensPanel.tsx`、`WebDavConnectForm.tsx`、`LockScreen.tsx`、`AuthGate.tsx`）。
+
 ## 2026-12-23
 
 ### English

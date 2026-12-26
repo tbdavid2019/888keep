@@ -75,6 +75,8 @@ const TopBar: React.FC<TopBarProps> = ({
     const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
     const searchInputRef = React.useRef<HTMLInputElement>(null);
     const searchIme = useImeGuard();
+    const [composingSearch, setComposingSearch] = React.useState<string | null>(null);
+    const displaySearchTerm = composingSearch ?? searchTerm;
 
     React.useEffect(() => {
         const onOpenAi = () => {
@@ -178,21 +180,48 @@ const TopBar: React.FC<TopBarProps> = ({
                     dir="auto"
                     className={cn(
                         "w-full h-11 sm:h-12 rounded-full border-0 bg-surface-container-high text-card-foreground shadow-elevation-0 own-words ps-10 sm:ps-12 text-base",
-                        searchTerm.length > 0 ? "pe-28 sm:pe-32" : "pe-20 sm:pe-24",
+                        displaySearchTerm.length > 0 ? "pe-28 sm:pe-32" : "pe-20 sm:pe-24",
                     )}
-                    value={searchTerm}
-                    onChange={(e) => onSearchChange(e.target.value)}
-                    {...searchIme.imeProps}
+                    value={displaySearchTerm}
+                    onCompositionStart={(e) => {
+                        searchIme.onCompositionStart();
+                        setComposingSearch(e.currentTarget.value);
+                    }}
+                    onCompositionEnd={(e) => {
+                        searchIme.onCompositionEnd();
+                        const finalValue = e.currentTarget.value;
+                        setComposingSearch(null);
+                        onSearchChange(finalValue);
+                    }}
+                    onBlur={(e) => {
+                        if (searchIme.isComposingRef.current) {
+                            searchIme.onCompositionEnd();
+                            const finalValue = e.currentTarget.value;
+                            setComposingSearch(null);
+                            onSearchChange(finalValue);
+                        }
+                    }}
+                    onChange={(e) => {
+                        const next = e.target.value;
+                        const nativeComposing = (e.nativeEvent as { isComposing?: boolean } | undefined)?.isComposing === true;
+                        if (searchIme.isComposingRef.current || nativeComposing) {
+                            setComposingSearch(next);
+                        } else {
+                            setComposingSearch(null);
+                            onSearchChange(next);
+                        }
+                    }}
                     onKeyDown={(e) => {
-                        if (searchIme.isComposing(e)) return;
-                        if (e.key === "Escape" && searchTerm.length > 0) {
+                        if (searchIme.shouldIgnoreKeyEvent(e)) return;
+                        if (e.key === "Escape" && displaySearchTerm.length > 0) {
                             e.preventDefault();
+                            setComposingSearch(null);
                             onSearchChange("");
                         }
                     }}
                 />
                 <div className="absolute end-1 top-1/2 -translate-y-1/2 flex items-center">
-                    {searchTerm.length > 0 && (
+                    {displaySearchTerm.length > 0 && (
                         <Button
                             type="button"
                             variant="ghost"
@@ -201,6 +230,7 @@ const TopBar: React.FC<TopBarProps> = ({
                             title={tVault("topbar.clearSearch")}
                             className="h-9 w-9 sm:h-10 sm:w-10 text-foreground/75 hover:text-foreground"
                             onClick={() => {
+                                setComposingSearch(null);
                                 onSearchChange("");
                                 searchInputRef.current?.focus();
                             }}

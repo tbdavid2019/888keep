@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Check, Plus, Tag, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useImeGuard } from "@/lib/ime";
+import { isImeComposingEvent, useImeGuard } from "@/lib/ime";
 
 interface NoteLabelsProps {
     isOpen: boolean;
@@ -75,12 +75,13 @@ const NoteLabels: React.FC<NoteLabelsProps> = ({
                         autoFocus
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
+                        onCompositionStart={searchIme.onCompositionStart}
+                        onCompositionEnd={searchIme.onCompositionEnd}
                         placeholder={t("Enter label name")}
                         dir="auto"
                         className="own-words border-none shadow-none focus-visible:ring-0 px-1 h-9 text-base bg-transparent text-text-primary dark:text-text-primary placeholder:text-muted-foreground"
-                        {...searchIme.imeProps}
                         onKeyDown={(e) => {
-                            if (searchIme.isComposing(e)) return;
+                            if (searchIme.shouldIgnoreKeyEvent(e)) return;
                             if (e.key === 'Enter') {
                                 e.preventDefault();
                                 if (showCreateOption) handleCreate();
@@ -104,6 +105,7 @@ const NoteLabels: React.FC<NoteLabelsProps> = ({
                                 className="press-feedback flex items-center gap-4 px-4 py-3 cursor-pointer select-none transition-colors hover:bg-sidebar-foreground/20 focus-visible:outline-none focus-visible:bg-sidebar-foreground/20"
                                 onClick={() => onTagToggle(tag)}
                                 onKeyDown={(e) => {
+                                    if (isImeComposingEvent(e)) return;
                                     if (e.key === 'Enter' || e.key === ' ') {
                                         e.preventDefault();
                                         onTagToggle(tag);

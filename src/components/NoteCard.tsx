@@ -21,6 +21,7 @@ import { sanitizeNoteHtml } from "@/lib/note-html-sanitizer";
 import { renderNoteHtmlWithMarkdown } from "@/lib/note-markdown-display";
 import { useMarkdownDisplayEnabled } from "@/lib/markdown-display-setting";
 import { htmlToPlainText } from "@/utils/note-markdown-format";
+import { isImeComposingEvent } from "@/lib/ime";
 
 export interface NoteCardProps {
   note: Note;
@@ -179,6 +180,7 @@ const NoteCard: React.FC<NoteCardProps> = ({
         {
           ...longPressProps,
           onKeyDown: (e: React.KeyboardEvent) => {
+            if (isImeComposingEvent(e)) return;
             if (e.key === "Enter" && e.target === e.currentTarget && !e.defaultPrevented) {
               e.preventDefault();
               handleCardClick();

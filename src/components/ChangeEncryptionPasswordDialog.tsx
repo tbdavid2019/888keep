@@ -18,6 +18,7 @@ import { changeEncryptionPassword, verifyEncryptionPin } from "@/lib/encryption-
 import { getSessionPin, isPinKeyEnabled, setSessionPin } from "@/lib/pin";
 import { checkEncryptionPassword, isV2Migrated, validateNewPassword } from "@/lib/cloud-key-v2";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useImeGuard } from "@/lib/ime";
 
 interface ChangeEncryptionPasswordDialogProps {
     isOpen: boolean;
@@ -36,6 +37,7 @@ const ChangeEncryptionPasswordDialog: React.FC<ChangeEncryptionPasswordDialogPro
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [isLoading, setIsLoading] = useState(false);
+    const passwordIme = useImeGuard();
 
     useEffect(() => {
         if (isOpen) {
@@ -158,7 +160,10 @@ const ChangeEncryptionPasswordDialog: React.FC<ChangeEncryptionPasswordDialogPro
                             autoComplete="new-password"
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
+                            onCompositionStart={passwordIme.onCompositionStart}
+                            onCompositionEnd={passwordIme.onCompositionEnd}
                             onKeyDown={(e) => {
+                                if (passwordIme.shouldIgnoreKeyEvent(e)) return;
                                 if (e.key === "Enter" && !isLoading && ready) handleChange();
                             }}
                             placeholder={t("Retype password")}

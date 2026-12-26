@@ -28,10 +28,10 @@ import { disableEncryption } from "@/lib/encryption-pin";
 import { isEncryptionEnabled, setCloudKeyCache, setCloudKeyPushPending } from "@/lib/pin";
 import { getOwnV2File, setV2Push } from "@/lib/cloud-key-v2";
 import { deleteProviderData, type CloudProviderName } from "@/lib/cloud-reset";
-import { useImeGuard } from "@/lib/ime";
 import { hasRecentOldWriter } from "@/lib/sync-data";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { encryptionOffWording, pinRequiredText } from "@/lib/sync-conflict-wording";
+import { useImeGuard } from "@/lib/ime";
 
 interface SyncDialogProps {
   isOpen: boolean;
@@ -367,9 +367,10 @@ const SyncDialog: React.FC<SyncDialogProps> = ({ isOpen, onClose }) => {
                   pattern="[0-9]*"
                   value={providedPin}
                   onChange={e => setProvidedPin(e.target.value)}
-                  {...pinIme.imeProps}
+                  onCompositionStart={pinIme.onCompositionStart}
+                  onCompositionEnd={pinIme.onCompositionEnd}
                   onKeyDown={e => {
-                    if (pinIme.isComposing(e)) return;
+                    if (pinIme.shouldIgnoreKeyEvent(e)) return;
                     if (e.key === "Enter" && providedPin) syncWithOwnPin();
                   }}
                   placeholder={t("PIN")}

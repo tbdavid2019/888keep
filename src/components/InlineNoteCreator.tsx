@@ -81,6 +81,7 @@ import { saveImage, getImageSrc, deleteImage } from "@/lib/image-storage";
 import { expectExternalActivity } from "@/lib/app-relock";
 import { TITLE_MAX, BODY_MAX, IMAGES_PER_NOTE_MAX } from "@/lib/note-limits";
 import { handleImagePaste, PASTE_DENIED_MESSAGE, type PastedImages } from "@/lib/clipboard-images";
+import { isImeComposingEvent } from "@/lib/ime";
 import { toast } from "sonner";
 
 interface InlineNoteCreatorProps {
@@ -391,6 +392,7 @@ export const InlineNoteCreator: React.FC<InlineNoteCreatorProps> = ({
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposingEvent(e)) return;
       if (e.key === "Escape") {
         if (!isColorPickerOpen && !isReminderOpen && !isLabelsOpen && !isDrawingOpen) {
           handleSaveAndClose();

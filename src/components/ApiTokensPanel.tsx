@@ -26,9 +26,11 @@ import {
 } from "@/lib/passkey-client";
 import { useVaultLocale } from "@/lib/vault-i18n";
 import { showError, showSuccess } from "@/utils/toast";
+import { guardFormKeyDown, useImeGuard } from "@/lib/ime";
 
 const ApiTokensPanel: React.FC = () => {
     const { locale, tVault } = useVaultLocale();
+    const createFormIme = useImeGuard();
 
     const [tokens, setTokens] = useState<ApiTokenInfo[]>([]);
     const [loading, setLoading] = useState(true);
@@ -228,7 +230,13 @@ const ApiTokensPanel: React.FC = () => {
 
     return (
         <div className="space-y-4 py-1">
-            <form onSubmit={handleCreate} className="rounded-xl border p-3.5 space-y-3 bg-muted/20">
+            <form
+                onSubmit={handleCreate}
+                onCompositionStart={createFormIme.onCompositionStart}
+                onCompositionEnd={createFormIme.onCompositionEnd}
+                onKeyDown={(e) => guardFormKeyDown(e, createFormIme)}
+                className="rounded-xl border p-3.5 space-y-3 bg-muted/20"
+            >
                 <div className="text-sm font-semibold flex items-center gap-1.5">
                     <KeyRound className="h-4 w-4 text-brand" aria-hidden="true" />
                     {tVault("tokens.createBtn")}

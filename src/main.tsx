@@ -21,6 +21,7 @@ import Legal from "./pages/Legal";
 import { setDeviceLanguages, setLanguage } from "./i18n";
 import { deviceLanguages } from "./i18n/device";
 import { getLanguageSetting, syncDesktopLanguage } from "./lib/language-setting";
+import { isImeComposingEvent } from "./lib/ime";
 
 // Session Replay — 10% of sessions, 100% of sessions with errors.
 // CapacitorOptions omits these, but Sentry.init forwards every option to the
@@ -105,6 +106,7 @@ window.addEventListener(NOTES_SHOWN_EVENT, startErrorReporting, { once: true });
 // on a Linux desktop with no tray, where nothing else could quit.
 if (isDesktopApp()) {
   window.addEventListener("keydown", (event) => {
+    if (isImeComposingEvent(event)) return;
     if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "q") {
       event.preventDefault();
       void import("./lib/desktop-info").then(({ quitDesktopApp }) => quitDesktopApp());

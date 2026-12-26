@@ -19,6 +19,7 @@ import { validateNewPin } from "@/lib/pin";
 import { resetAppState } from "@/lib/reset-app-state";
 import ResetDialog from "./ResetDialog";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useImeGuard } from "@/lib/ime";
 
 interface ChangePinDialogProps {
     isOpen: boolean;
@@ -32,6 +33,7 @@ const ChangePinDialog: React.FC<ChangePinDialogProps> = ({ isOpen, onClose }) =>
     const [isLoading, setIsLoading] = useState(false);
     const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
     const [isResetting, setIsResetting] = useState(false);
+    const pinIme = useImeGuard();
 
     useEffect(() => {
         if (isOpen) {
@@ -182,7 +184,10 @@ const ChangePinDialog: React.FC<ChangePinDialogProps> = ({ isOpen, onClose }) =>
                             pattern="[0-9]*"
                             value={confirmPin}
                             onChange={(e) => setConfirmPin(e.target.value)}
+                            onCompositionStart={pinIme.onCompositionStart}
+                            onCompositionEnd={pinIme.onCompositionEnd}
                             onKeyDown={(e) => {
+                                if (pinIme.shouldIgnoreKeyEvent(e)) return;
                                 if (e.key === "Enter" && !isLoading && currentPin && newPin && confirmPin) {
                                     handleChangePin();
                                 }

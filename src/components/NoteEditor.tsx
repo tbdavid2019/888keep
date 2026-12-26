@@ -27,7 +27,6 @@ import DrawingDialog from "@/components/DrawingDialog";
 import { generateNoteHashtags } from "@/lib/ai-client";
 import { getRuntimeConfig } from "@/lib/runtime-config";
 import { useVaultLocale } from "@/lib/vault-i18n";
-import { useImeGuard } from "@/lib/ime";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -86,6 +85,7 @@ import { handleImagePaste, PASTE_DENIED_MESSAGE, type PastedImages } from "@/lib
 import { plainTextToHtml, htmlToPlainText, serializeNoteToMarkdown } from "@/utils/note-markdown-format";
 import { copyWithTextarea, noteToPlainText } from "@/utils/note-plain-text";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useImeGuard } from "@/lib/ime";
 
 interface NoteEditorProps {
     isOpen: boolean;
@@ -168,7 +168,6 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     const [imageSrcs, setImageSrcs] = useState<Record<string, string | null>>({});
     const [fullscreenImageSrc, setFullscreenImageSrc] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const titleIme = useImeGuard();
 
     // Checklist Mode State
     const [isChecklistMode, setIsChecklistMode] = useState(false);
@@ -207,6 +206,7 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
 
     const noteIdRef = useRef<string>(initialNote?.id || safeRandomUUID());
     const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
+    const titleIme = useImeGuard();
     const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
     const prevIsOpen = useRef(isOpen);
     const handleCloseEditorRef = useRef<() => void>(() => { });
@@ -1321,13 +1321,19 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
                                 ref={titleTextareaRef}
                                 value={title}
                                 maxLength={TITLE_MAX}
+                                onCompositionStart={titleIme.onCompositionStart}
+                                onCompositionEnd={titleIme.onCompositionEnd}
                                 onChange={(e) => {
                                     setTitle(e.target.value);
                                     adjustTitleHeight();
                                 }}
-                                {...titleIme.imeProps}
                                 onKeyDown={(e) => {
-                                    if (titleIme.isComposing(e)) return;
+                                    if (titleIme.shouldIgnoreKeyEvent(e)) {
+                                        if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                                            e.preventDefault();
+                                        }
+                                        return;
+                                    }
                                     if (e.key === "Enter") {
                                         e.preventDefault();
                                         if (isChecklistMode) {

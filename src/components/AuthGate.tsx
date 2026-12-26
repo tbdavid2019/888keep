@@ -16,12 +16,15 @@ import {
 } from "@/lib/passkey-client";
 import { useVaultAuth } from "@/context/vault-auth-provider";
 import { useVaultLocale, type VaultMessageKey } from "@/lib/vault-i18n";
+import { guardFormKeyDown, useImeGuard } from "@/lib/ime";
 
 const RESEND_COOLDOWN_SEC = 45;
 
 const AuthGate: React.FC = () => {
     const { onLoginSuccess } = useVaultAuth();
     const { locale, setLocale, tVault, locales } = useVaultLocale();
+    const otpRequestIme = useImeGuard();
+    const otpVerifyIme = useImeGuard();
 
     const initialParams = React.useMemo(() => {
         if (typeof window === "undefined") return { invite: "", email: "" };
@@ -275,7 +278,13 @@ const AuthGate: React.FC = () => {
 
                 {/* Secondary: Passwordless Email OTP */}
                 {!otpSent ? (
-                    <form onSubmit={handleRequestOtp} className="space-y-4">
+                    <form
+                        onSubmit={handleRequestOtp}
+                        onCompositionStart={otpRequestIme.onCompositionStart}
+                        onCompositionEnd={otpRequestIme.onCompositionEnd}
+                        onKeyDown={(e) => guardFormKeyDown(e, otpRequestIme)}
+                        className="space-y-4"
+                    >
                         <div className="space-y-2">
                             <Label htmlFor="signin-email">{tVault("auth.emailLabel")}</Label>
                             <Input
@@ -313,7 +322,13 @@ const AuthGate: React.FC = () => {
                         </Button>
                     </form>
                 ) : (
-                    <form onSubmit={handleVerifyOtp} className="space-y-4">
+                    <form
+                        onSubmit={handleVerifyOtp}
+                        onCompositionStart={otpVerifyIme.onCompositionStart}
+                        onCompositionEnd={otpVerifyIme.onCompositionEnd}
+                        onKeyDown={(e) => guardFormKeyDown(e, otpVerifyIme)}
+                        className="space-y-4"
+                    >
                         <div className="space-y-2">
                             <Label htmlFor="signin-otp">{tVault("auth.otpLabel")}</Label>
                             <Input

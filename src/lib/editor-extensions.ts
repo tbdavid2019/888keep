@@ -14,6 +14,7 @@ import { findDetectedUrlsInText } from "@/lib/url-detect";
 import { getDetectUrlsEnabled } from "@/lib/url-detection-setting";
 import { findMarkdownInlineSpans } from "@/lib/note-markdown-display";
 import { getMarkdownDisplayEnabled } from "@/lib/markdown-display-setting";
+import { isImeComposingEvent } from "@/lib/ime";
 
 // Make Enter insert a line break (<br>) in plain paragraphs instead of creating
 // a new <p>, while letting headings, lists, blockquotes, and code blocks handle Enter normally.
@@ -401,6 +402,9 @@ export const MarkdownDisplayLinks = Extension.create({
             mousedown: (view) => markUserInteracted(view),
             touchstart: (view) => markUserInteracted(view),
             keydown: (view, event) => {
+              if (isImeComposingEvent(event)) {
+                return false;
+              }
               if (["Escape", "Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key)) {
                 return false;
               }

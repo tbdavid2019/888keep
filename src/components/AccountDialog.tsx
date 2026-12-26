@@ -63,6 +63,7 @@ import {
 } from "@/lib/passkey-client";
 import { useVaultAuth } from "@/context/vault-auth-provider";
 import { showError, showSuccess } from "@/utils/toast";
+import { guardFormKeyDown, useImeGuard } from "@/lib/ime";
 
 interface AccountDialogProps {
     open: boolean;
@@ -80,6 +81,8 @@ const AccountDialog: React.FC<AccountDialogProps> = ({ open, onOpenChange, initi
     const { user, logout, setPasskeyCount, setUser } = useVaultAuth();
     const { locale, setLocale, tVault, locales } = useVaultLocale();
     const isAdmin = user?.role === "admin";
+    const profileIme = useImeGuard();
+    const inviteIme = useImeGuard();
 
     const [tab, setTab] = useState<"account" | "tokens" | "family" | "ai">(initialTab);
     const [passkeys, setPasskeys] = useState<StoredPasskeyInfo[]>([]);
@@ -462,7 +465,13 @@ const AccountDialog: React.FC<AccountDialogProps> = ({ open, onOpenChange, initi
                             </div>
 
                             {/* Profile Display Name */}
-                            <form onSubmit={handleSaveProfile} className="space-y-2">
+                            <form
+                                onSubmit={handleSaveProfile}
+                                onCompositionStart={profileIme.onCompositionStart}
+                                onCompositionEnd={profileIme.onCompositionEnd}
+                                onKeyDown={(e) => guardFormKeyDown(e, profileIme)}
+                                className="space-y-2"
+                            >
                                 <Label htmlFor="account-display-name">{tVault("account.displayName")}</Label>
                                 <div className="flex gap-2">
                                     <Input
@@ -619,7 +628,13 @@ const AccountDialog: React.FC<AccountDialogProps> = ({ open, onOpenChange, initi
                     ) : (
                         /* Admin Family Invite & Member Tab */
                         <div className="space-y-6 py-1">
-                            <form onSubmit={handleCreateInvite} className="space-y-3 rounded-xl border p-4 bg-muted/30">
+                            <form
+                                onSubmit={handleCreateInvite}
+                                onCompositionStart={inviteIme.onCompositionStart}
+                                onCompositionEnd={inviteIme.onCompositionEnd}
+                                onKeyDown={(e) => guardFormKeyDown(e, inviteIme)}
+                                className="space-y-3 rounded-xl border p-4 bg-muted/30"
+                            >
                                 <div className="space-y-1">
                                     <div className="flex items-center gap-1.5 text-sm font-semibold">
                                         <UserPlus className="h-4 w-4 text-brand" aria-hidden="true" />
