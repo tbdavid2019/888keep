@@ -7,7 +7,7 @@ import json
 import os
 import re
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
@@ -15,6 +15,8 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "package.json"
+LOCKFILE = ROOT / "pnpm-lock.yaml"
+WORKSPACE_YAML = ROOT / "pnpm-workspace.yaml"
 NVMRC = ROOT / ".nvmrc"
 CHANGELOG = ROOT / "CHANGELOG.md"
 
@@ -97,16 +99,75 @@ def update_node_runtime() -> tuple[str, str] | None:
     return current, latest
 
 
-def npm_view_latest(package_name: str) -> str:
+def read_workspace_policy() -> tuple[int, set[str]]:
+    min_age = 1440
+    patched: set[str] = set()
+    if not WORKSPACE_YAML.exists():
+        return min_age, patched
+    in_patched = False
+    for line in WORKSPACE_YAML.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("minimumReleaseAge:"):
+            raw_val = stripped.split(":", 1)[1].strip()
+            if raw_val.isdigit():
+                min_age = int(raw_val)
+            in_patched = False
+            continue
+        if stripped == "patchedDependencies:":
+            in_patched = True
+            continue
+        if not line.startswith((" ", "\t")):
+            in_patched = False
+            continue
+        if in_patched:
+            m = re.match(r"^\s+(['\"]?)([^'\"]+?)\1\s*:", line)
+            if m:
+                key = m.group(2)
+                if "@" in key.lstrip("@"):
+                    pkg_name = key.rsplit("@", 1)[0]
+                else:
+                    pkg_name = key
+                patched.add(pkg_name)
+    return min_age, patched
+
+
+def npm_view_times(package_name: str) -> dict[str, str]:
     result = subprocess.run(
-        ["npm", "view", package_name, "version"],
+        ["npm", "view", package_name, "time", "--json"],
         cwd=ROOT,
         check=True,
         capture_output=True,
         text=True,
         timeout=30,
     )
-    return result.stdout.strip()
+    data = json.loads(result.stdout.strip() or "{}")
+    return data if isinstance(data, dict) else {}
+
+
+def eligible_versions(
+    package_name: str,
+    min_age_minutes: int,
+    now_utc: datetime | None = None,
+) -> list[str]:
+    times = npm_view_times(package_name)
+    now = now_utc or datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=min_age_minutes)
+    out: list[str] = []
+    for ver, ts in times.items():
+        if ver in ("created", "modified"):
+            continue
+        parsed = parse_semver(ver)
+        if not parsed or parsed[3]:
+            continue
+        try:
+            pub_dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if pub_dt <= cutoff:
+            out.append(ver)
+    return out
 
 
 def npm_view_versions(package_name: str) -> list[str]:
@@ -168,10 +229,41 @@ def is_compatible_update(
     return False, None
 
 
+def latest_eligible_compatible(
+    pkg_name: str,
+    prefix: str,
+    current_base: str,
+    locked_version: str | None,
+    min_age_minutes: int,
+) -> tuple[str | None, str | None]:
+    vers = eligible_versions(pkg_name, min_age_minutes)
+    compat = []
+    highest_all: str | None = None
+    highest_t = (-1, -1, -1)
+    for v in vers:
+        p = parse_semver(v)
+        if not p:
+            continue
+        if p[:3] > highest_t:
+            highest_t = p[:3]
+            highest_all = v
+        ok, _ = is_compatible_update(prefix, current_base, locked_version, v)
+        if ok:
+            compat.append(v)
+    if compat:
+        return max(compat, key=lambda s: parse_semver(s)[:3]), None  # type: ignore[index]
+    if highest_all and highest_all != (locked_version or current_base):
+        _, reason = is_compatible_update(prefix, current_base, locked_version, highest_all)
+        if reason:
+            return None, reason
+    return None, None
+
+
 def find_common_compatible_version(
     pkg_names: tuple[str, ...],
     specs: dict[str, tuple[str, str]],
     locked: dict[str, str],
+    min_age_minutes: int,
 ) -> tuple[str | None, list[tuple[str, str]]]:
     first_pkg = pkg_names[0]
     first_prefix, first_base = specs[first_pkg]
@@ -182,7 +274,7 @@ def find_common_compatible_version(
     for pkg in pkg_names:
         prefix, base = specs[pkg]
         locked_v = locked.get(pkg)
-        all_vers = npm_view_versions(pkg)
+        all_vers = eligible_versions(pkg, min_age_minutes)
         compat: set[str] = set()
         best_v = ""
         best_t = (-1, -1, -1)
@@ -216,6 +308,7 @@ def find_common_compatible_version(
 
 
 def update_pnpm_packages() -> tuple[list[tuple[str, str, str, str]], list[tuple[str, str]]]:
+    min_age, patched_packages = read_workspace_policy()
     package = json.loads(PACKAGE.read_text(encoding="utf-8"))
     locked = get_locked_versions()
     updated: list[tuple[str, str, str, str]] = []
@@ -226,6 +319,9 @@ def update_pnpm_packages() -> tuple[list[tuple[str, str, str, str]], list[tuple[
     for family_name in ("tiptap", "react", "radix-toggle"):
         members = ALIGNED_FAMILIES[family_name]
         if all(m in deps for m in members):
+            if any(m in patched_packages for m in members):
+                handled.update(members)
+                continue
             parsed_specs: dict[str, tuple[str, str]] = {}
             valid = True
             for m in members:
@@ -237,7 +333,7 @@ def update_pnpm_packages() -> tuple[list[tuple[str, str, str, str]], list[tuple[
             if not valid:
                 continue
             handled.update(members)
-            target, fam_skipped = find_common_compatible_version(members, parsed_specs, locked)
+            target, fam_skipped = find_common_compatible_version(members, parsed_specs, locked, min_age)
             skipped_majors.extend(fam_skipped)
             if target:
                 for m in members:
@@ -251,22 +347,71 @@ def update_pnpm_packages() -> tuple[list[tuple[str, str, str, str]], list[tuple[
         for pkg_name, spec in list(sec_deps.items()):
             if pkg_name in handled:
                 continue
+            if pkg_name in patched_packages:
+                skipped_majors.append((pkg_name, f"pinned by patchedDependencies ({locked.get(pkg_name) or spec})"))
+                continue
             split = split_spec(spec)
             if not split:
                 continue
             prefix, base = split
             locked_ver = locked.get(pkg_name)
-            latest = npm_view_latest(pkg_name)
-            should_update, skipped = is_compatible_update(prefix, base, locked_ver, latest)
+            target, skipped = latest_eligible_compatible(pkg_name, prefix, base, locked_ver, min_age)
             if skipped:
                 skipped_majors.append((pkg_name, skipped))
-            if should_update:
-                sec_deps[pkg_name] = f"{prefix}{latest}"
-                updated.append((section, pkg_name, locked_ver or base, latest))
+            if target:
+                sec_deps[pkg_name] = f"{prefix}{target}"
+                updated.append((section, pkg_name, locked_ver or base, target))
 
     if updated:
+        orig_pkg_text = PACKAGE.read_text(encoding="utf-8")
+        orig_lock_text = LOCKFILE.read_text(encoding="utf-8") if LOCKFILE.exists() else None
         PACKAGE.write_text(json.dumps(package, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        subprocess.run(["pnpm", "install", "--no-frozen-lockfile"], cwd=ROOT, check=True, timeout=300)
+        try:
+            subprocess.run(["pnpm", "install", "--no-frozen-lockfile"], cwd=ROOT, check=True, timeout=300)
+        except subprocess.CalledProcessError:
+            PACKAGE.write_text(orig_pkg_text, encoding="utf-8")
+            if orig_lock_text is not None:
+                LOCKFILE.write_text(orig_lock_text, encoding="utf-8")
+            accepted: list[tuple[str, str, str, str]] = []
+            work_pkg = json.loads(orig_pkg_text)
+            remaining = list(updated)
+            idx = 0
+            while idx < len(remaining):
+                sec, pkg_name, old_v, new_v = remaining[idx]
+                group = [
+                    u for u in remaining[idx:]
+                    if u[0] == sec and u[3] == new_v and any(
+                        pkg_name in fam and u[1] in fam for fam in ALIGNED_FAMILIES.values()
+                    )
+                ]
+                if not group:
+                    group = [(sec, pkg_name, old_v, new_v)]
+                    idx += 1
+                else:
+                    group_keys = {(g[0], g[1]) for g in group}
+                    remaining = [u for j, u in enumerate(remaining) if j < idx or (u[0], u[1]) not in group_keys]
+
+                prev_pkg_snapshot = json.dumps(work_pkg, ensure_ascii=False, indent=2) + "\n"
+                prev_lock_snapshot = LOCKFILE.read_text(encoding="utf-8") if LOCKFILE.exists() else None
+                for g_sec, g_pkg, _old, g_new in group:
+                    container = work_pkg.get(g_sec, {})
+                    old_spec = container.get(g_pkg, "")
+                    sp = split_spec(old_spec)
+                    prefix = sp[0] if sp else "^"
+                    container[g_pkg] = f"{prefix}{g_new}"
+
+                PACKAGE.write_text(json.dumps(work_pkg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                try:
+                    subprocess.run(["pnpm", "install", "--no-frozen-lockfile"], cwd=ROOT, check=True, timeout=300)
+                    accepted.extend(group)
+                except subprocess.CalledProcessError:
+                    work_pkg = json.loads(prev_pkg_snapshot)
+                    PACKAGE.write_text(prev_pkg_snapshot, encoding="utf-8")
+                    if prev_lock_snapshot is not None:
+                        LOCKFILE.write_text(prev_lock_snapshot, encoding="utf-8")
+                    for _g_sec, g_pkg, g_old, g_new in group:
+                        skipped_majors.append((g_pkg, f"{g_old} -> {g_new} (install/age blocked)"))
+            updated = accepted
 
     return updated, skipped_majors
 

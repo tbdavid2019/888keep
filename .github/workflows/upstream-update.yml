@@ -75,10 +75,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          has_issues=$(gh api "repos/${{ github.repository }}" --jq '.has_issues' 2>/dev/null || echo false)
+          if [ "$has_issues" != "true" ]; then
+            echo "Issues are disabled for ${{ github.repository }}; skipping issue resolution."
+            exit 0
+          fi
           title="[Automation] Upstream update check failed"
-          issue_number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq '.[] | select(.title == "[Automation] Upstream update check failed") | .number' | head -n 1)
+          issue_number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq '.[] | select(.title == "[Automation] Upstream update check failed") | .number' | head -n 1 || true)
           if [ -n "$issue_number" ]; then
-            gh issue close "$issue_number" --comment "Resolved by successful run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            gh issue close "$issue_number" --comment "Resolved by successful run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
           fi
 
       - name: Open or update failure alert issue
@@ -86,12 +91,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          has_issues=$(gh api "repos/${{ github.repository }}" --jq '.has_issues' 2>/dev/null || echo false)
+          if [ "$has_issues" != "true" ]; then
+            echo "Issues are disabled for ${{ github.repository }}; skipping failure alert issue."
+            exit 0
+          fi
           title="[Automation] Upstream update check failed"
           run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           body="Scheduled/manual workflow \`Weekly Upstream Update and Push\` failed.\n\n- Run: ${run_url}\n- Event: \`${{ github.event_name }}\`\n- Ref: \`${{ github.ref }}\`"
-          issue_number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq '.[] | select(.title == "[Automation] Upstream update check failed") | .number' | head -n 1)
+          issue_number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq '.[] | select(.title == "[Automation] Upstream update check failed") | .number' | head -n 1 || true)
           if [ -n "$issue_number" ]; then
-            gh issue comment "$issue_number" --body "$(printf '%b' "$body")"
+            gh issue comment "$issue_number" --body "$(printf '%b' "$body")" || true
           else
-            gh issue create --title "$title" --body "$(printf '%b' "$body")"
+            gh issue create --title "$title" --body "$(printf '%b' "$body")" || true
           fi
