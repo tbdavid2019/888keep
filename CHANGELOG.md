@@ -5,6 +5,14 @@ This project records changes chronologically by **date (`YYYY-MM-DD`)** rather t
 
 ---
 
+## 2026-12-30
+
+### English
+- **Security dependency updates (Dependabot)**: `mcp-server` zod `3.25.76` → `4.6.7` (major upgrade; `@modelcontextprotocol/sdk` peer range already allows zod 4, and an `overrides` pin forces the `@anthropic-ai/mcpb` dev tool onto the same zod 4 so no vulnerable zod 3 copy remains). Tauri `2.12.7` → `2.13.1` (with wry `0.58.2`, tao `0.38.0`, muda `0.22.3`), which moves the Linux GTK stack to gtk `0.19.0` / glib `0.22.11` and clears the glib `VariantStrIter` unsoundness alert (fixed in glib 0.20). `rust-version` raised `1.90` → `1.94` to match the new Tauri plugin MSRV.
+
+### 繁體中文
+- **安全相依更新（Dependabot）**：`mcp-server` zod `3.25.76` → `4.6.7`（大版升級；`@modelcontextprotocol/sdk` peer 範圍已允許 zod 4，並以 `overrides` 釘版讓 `@anthropic-ai/mcpb` dev 工具共用同一份 zod 4，不留有漏洞的 zod 3 副本）。Tauri `2.12.7` → `2.13.1`（連同 wry `0.58.2`、tao `0.38.0`、muda `0.22.3`），Linux GTK 堆疊升至 gtk `0.19.0` / glib `0.22.11`，清除 glib `VariantStrIter` unsoundness 警示（glib 0.20 已修復）。`rust-version` 由 `1.90` 提高至 `1.94` 以符合新版 Tauri plugin 的 MSRV。
+
 ## 2026-12-29
 
 - **Node.js 執行環境 (`24.21.0` → `24.24.0`)**：自動更新 `.nvmrc` 至 `24.24.0`。

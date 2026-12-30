@@ -5,7 +5,7 @@ description = "Open Keep desktop app"
 authors = ["Jack Barker"]
 license = "AGPL-3.0-only"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 
 [lib]
 name = "open_keep_lib"
@@ -20,7 +20,7 @@ tauri-build = { version = "2.7.6", features = [] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
-tauri = { version = "2.12", features = ["image-png", "tray-icon"] }
+tauri = { version = "2.13", features = ["image-png", "tray-icon"] }
 tauri-plugin-log = "2"
 rusqlite = "0.43"
 aes-gcm = "0.10"
