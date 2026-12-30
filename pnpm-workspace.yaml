@@ -398,3 +398,6 @@ overrides:
   # Dependabot: plist <5.0.1 (GHSA-rwwr-mcmf-whxp), fixed in 5.0.1.
   # Build tooling only (@capacitor/cli, native-run, simple-plist).
   'plist@3': ^5.0.1
+  # Dependabot: minimatch >=11.0.0 <11.0.25 superlinear compile-time DoS
+  # (GHSA-p9q2-3w37-w9wr), fixed in 11.0.25.
+  'minimatch@11': ^11.0.25
